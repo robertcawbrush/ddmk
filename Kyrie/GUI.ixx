@@ -1967,6 +1967,9 @@ void DanteSection()
 
 			ResetConfig(threeSkyStars);
 			ToggleThreeSkyStars(activeConfig.threeSkyStars);
+
+			ResetConfig(groundTrick);
+			GroundTrick::Toggle(activeConfig.groundTrick);
 		}
 		ImGui::Text("");
 
@@ -2072,6 +2075,28 @@ void DanteSection()
 				"(?)",
 				"In Devil Trigger, Trickster's Sky Star can be used\n"
 				"three times before landing. Outside Devil Trigger it stays at one."
+			);
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Ground Trick",
+					activeConfig.groundTrick,
+					queuedConfig.groundTrick
+				)
+			)
+			{
+				GroundTrick::Toggle(activeConfig.groundTrick);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"In Trickster, hold lock-on, flick the stick back then forward and\n"
+				"press style (still holding forward) to Air Trick to the enemy and\n"
+				"come out on the ground instead of above it. Works on the ground\n"
+				"and in the air, and uses up the Air Trick like the normal one."
 			);
 
 			ImGui::Text("");
