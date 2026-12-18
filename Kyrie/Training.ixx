@@ -348,6 +348,46 @@ export void UpdateDarkslayerDoubleTap(const bool (&enable)[4])
 }
 
 
+// Three Sky Stars In Devil Trigger
+// Sky Star is Trickster move 0x5C. dmc4.exe+4D7B16 counts it in
+// [actor+174C0] (reset on landing) and allows it while the count is 0, or
+// while it is 1 or less in Devil Trigger ([actor+174AC] != 0). Raising that
+// compare to 2 allows a third one in Devil Trigger, as in DMC5.
+export void ToggleThreeSkyStars(bool enable)
+{
+	LogFunction(enable);
+
+	static bool run = false;
+
+	{
+		auto addr = (appBaseAddr + 0x4D7B2E);
+		constexpr new_size_t size = 1;
+		/*
+		dmc4.exe+4D7B26 - 8B 86 C0740100 - mov eax,[esi+000174C0]
+		dmc4.exe+4D7B2C - 83 F8 01       - cmp eax,01
+		dmc4.exe+4D7B2F - 7E 0E          - jle dmc4.exe+4D7B3F
+		*/
+
+		if (!run)
+		{
+			backupHelper.Save(addr, size);
+		}
+
+		if (enable)
+		{
+			Write<byte8>(addr, 2);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
+		}
+	}
+
+	run = true;
+}
+
+
+
 // Air Taunt Ecstasy
 // Taunt in the air makes Dante do Lucifer's air lock-on back attack (Ecstasy,
 // the rose throw that launches enemies and detonates Lucifer's pins), with
@@ -713,6 +753,290 @@ export void Toggle(bool enable)
 	Slot(luciferSetVisibleSlot, luciferSetVisibleOff, LuciferSetVisible);
 
 	run = true;
+}
+
+namespaceEnd();
+
+
+
+// Ground Trick
+// DMC5's Trickster move: hold lock-on, back then forward + style. Dante
+// tricks to the enemy like Air Trick but comes out on the ground.
+//
+// The game has no back-forward + style command, but its command recognizer
+// (dmc4.exe+53B390, definitions at dmc4.exe+E84AC8) already tracks
+// lock-on back-forward + melee (command 0x52) and + gun (0x55). Each command
+// keeps its progress in actor+27B4+(id*14); byte 0 is the step reached. Both
+// commands sit on step 3 (waiting for their button) for 15 frames after the
+// forward, and a style press doesn't reset them. Ending on forward also
+// satisfies lock-on forward + style, so the game itself starts Air Trick.
+//
+// Air Trick is Dante state 0x26 (dmc4.exe+4EEC80). It is started at
+// dmc4.exe+4D7B97, which counts it in actor+174C4. Part 1 (dmc4.exe+4EF00B)
+// sets the speeds: horizontal actor+2400 and vertical actor+11F4, each the
+// distance to the target (actor+174E0, Y at +174E4) divided by the trick time
+// (actor+1CBC, from param+134). Part 3 ends at dmc4.exe+4EF537: it sets a
+// small upward pop (param+148) and switches to state 0xB (falling).
+//
+// For a Ground Trick, following dmc4_hook's Down Trick (MIT,
+// github.com/muhopensores/dmc4_hook, src/mods/TrickDown.cpp, made for the old
+// DX9 exe): the vertical speed is -200 during the trick, and at the end it
+// stays -200 and the state is 1 instead of 0xB, so Dante comes out standing
+// on the ground. The Air Trick count (actor+174C4) is reset there too, as
+// landing does, so Air Trick then Ground Trick can be chained.
+
+namespaceStart(GroundTrick);
+
+constexpr new_size_t actorCount = 8;
+constexpr float downSpeed       = -200.0f;
+constexpr uint32 fallState      = 0xB;
+constexpr uint32 groundState    = 1;
+
+constexpr off_t startOff = 0x4D7B97;
+constexpr off_t moveOff  = 0x4EF11F;
+constexpr off_t endOff   = 0x4EF53F;
+
+constexpr byte8 startBytes[] =
+{
+	0x89, 0x86, 0xC4, 0x74, 0x01, 0x00, // mov [esi+000174C4],eax
+};
+
+constexpr byte8 moveBytes[] =
+{
+	0xC7, 0x86, 0x18, 0x1A, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, // mov [esi+00001A18],00000002
+};
+
+constexpr byte8 endBytes[] =
+{
+	0x6A, 0x0B, // push 0B
+	0x8B, 0xCE, // mov ecx,esi
+	0xFF, 0xD0, // call eax
+};
+
+byte8 * actors[actorCount] = {};
+
+template <typename T>
+T & Field(byte8 * addr, off_t off)
+{
+	return *reinterpret_cast<T *>(addr + off);
+}
+
+byte8 ** FindActor(byte8 * actor)
+{
+	for_all(index, actorCount)
+	{
+		if (actors[index] == actor)
+		{
+			return &actors[index];
+		}
+	}
+
+	return 0;
+}
+
+bool BackForwardDone(byte8 * actor)
+{
+	constexpr uint32 commands[] =
+	{
+		0x52,
+		0x55,
+	};
+
+	for_all(index, countof(commands))
+	{
+		if (Field<uint8>(actor, (0x27B4 + (commands[index] * 0x14))) == 3)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void __cdecl OnStart(byte8 * actor)
+{
+	auto slot = FindActor(actor);
+
+	if
+	(
+		(Field<uint32>(actor, 0x19AC) != CHARACTER::DANTE) ||
+		!BackForwardDone(actor)
+	)
+	{
+		if (slot)
+		{
+			*slot = 0;
+		}
+
+		return;
+	}
+
+	if (!slot)
+	{
+		slot = FindActor(0);
+	}
+
+	if (slot)
+	{
+		*slot = actor;
+	}
+}
+
+void __cdecl OnMove(byte8 * actor)
+{
+	if (!FindActor(actor))
+	{
+		return;
+	}
+
+	Field<float>(actor, 0x11F4) = downSpeed;
+}
+
+uint32 __cdecl OnEnd(byte8 * actor)
+{
+	auto slot = FindActor(actor);
+	if (!slot)
+	{
+		return fallState;
+	}
+
+	*slot = 0;
+
+	Field<float >(actor, 0x11F4 ) = downSpeed;
+	Field<uint32>(actor, 0x174C4) = 0;
+
+	return groundState;
+}
+
+bool Matches(byte8 * addr, const byte8 * bytes, new_size_t size)
+{
+	for_all(index, size)
+	{
+		if (addr[index] != bytes[index])
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+export void Toggle(bool enable)
+{
+	LogFunction(enable);
+
+	static bool run = false;
+	static bool ok = false;
+	static byte8 * startFunc = 0;
+	static byte8 * moveFunc = 0;
+	static byte8 * endFunc = 0;
+
+	if (!run)
+	{
+		ok =
+		(
+			Matches((appBaseAddr + startOff), startBytes, sizeof(startBytes)) &&
+			Matches((appBaseAddr + moveOff ), moveBytes , sizeof(moveBytes )) &&
+			Matches((appBaseAddr + endOff  ), endBytes  , sizeof(endBytes  ))
+		);
+
+		if (!ok)
+		{
+			Log("%s: unexpected bytes, not patched.", FUNC_NAME);
+		}
+		else
+		{
+			backupHelper.Save((appBaseAddr + startOff), sizeof(startBytes));
+			backupHelper.Save((appBaseAddr + moveOff ), sizeof(moveBytes ));
+			backupHelper.Save((appBaseAddr + endOff  ), sizeof(endBytes  ));
+
+			{
+				constexpr byte8 sect0[] =
+				{
+					0x89, 0x86, 0xC4, 0x74, 0x01, 0x00, // mov [esi+000174C4],eax
+					0x60,                               // pushad
+					0x56,                               // push esi
+					0xE8, 0x00, 0x00, 0x00, 0x00,       // call OnStart
+					0x83, 0xC4, 0x04,                   // add esp,04
+					0x61,                               // popad
+					0xC3,                               // ret
+				};
+
+				auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+				CopyMemory(func.sect0, sect0, sizeof(sect0));
+				WriteCall((func.sect0 + 8), OnStart);
+
+				startFunc = func.addr;
+			}
+
+			{
+				constexpr byte8 sect0[] =
+				{
+					0x60,                                                       // pushad
+					0x56,                                                       // push esi
+					0xE8, 0x00, 0x00, 0x00, 0x00,                               // call OnMove
+					0x83, 0xC4, 0x04,                                           // add esp,04
+					0x61,                                                       // popad
+					0xC7, 0x86, 0x18, 0x1A, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, // mov [esi+00001A18],00000002
+					0xC3,                                                       // ret
+				};
+
+				auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+				CopyMemory(func.sect0, sect0, sizeof(sect0));
+				WriteCall((func.sect0 + 2), OnMove);
+
+				moveFunc = func.addr;
+			}
+
+			{
+				// Replaces push 0B; mov ecx,esi; call eax (eax is SetState).
+				constexpr byte8 sect0[] =
+				{
+					0x50,                         // push eax
+					0x56,                         // push esi
+					0xE8, 0x00, 0x00, 0x00, 0x00, // call OnEnd
+					0x83, 0xC4, 0x04,             // add esp,04
+					0x8B, 0xD0,                   // mov edx,eax
+					0x58,                         // pop eax
+					0x52,                         // push edx
+					0x8B, 0xCE,                   // mov ecx,esi
+					0xFF, 0xD0,                   // call eax
+					0xC3,                         // ret
+				};
+
+				auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+				CopyMemory(func.sect0, sect0, sizeof(sect0));
+				WriteCall((func.sect0 + 2), OnEnd);
+
+				endFunc = func.addr;
+			}
+		}
+	}
+
+	run = true;
+
+	if (!ok)
+	{
+		return;
+	}
+
+	if (enable)
+	{
+		WriteCall((appBaseAddr + startOff), startFunc, 1);
+		WriteCall((appBaseAddr + moveOff ), moveFunc , 5);
+		WriteCall((appBaseAddr + endOff  ), endFunc  , 1);
+	}
+	else
+	{
+		backupHelper.Restore(appBaseAddr + startOff);
+		backupHelper.Restore(appBaseAddr + moveOff );
+		backupHelper.Restore(appBaseAddr + endOff  );
+
+		for_all(index, actorCount)
+		{
+			actors[index] = 0;
+		}
+	}
 }
 
 namespaceEnd();

@@ -135,6 +135,12 @@ uint32 DllMain
 		AirTauntEcstasy::Toggle(false);
 		AirTauntEcstasy::Toggle(activeConfig.airTauntEcstasy);
 
+		ToggleThreeSkyStars(false);
+		ToggleThreeSkyStars(activeConfig.threeSkyStars);
+
+		GroundTrick::Toggle(false);
+		GroundTrick::Toggle(activeConfig.groundTrick);
+
 
 
 		Event::Toggle(false);

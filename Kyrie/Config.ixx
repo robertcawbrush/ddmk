@@ -157,6 +157,10 @@ export struct Config
 	bool darkslayerDoubleTap[4] = { true, true, true, true };
 	// Taunt in the air throws Lucifer's rose (air Ecstasy) with any devil arm.
 	bool airTauntEcstasy = false;
+	// Devil Trigger allows three Sky Stars per jump instead of two.
+	bool threeSkyStars = false;
+	// Lock-on, back then forward + style does DMC5's Ground Trick.
+	bool groundTrick = false;
 
 
 
@@ -432,6 +436,8 @@ void CreateMembers(Config & Prep_arg(config))
 	Create<bool >(member, "disableTimer"       , config.disableTimer       );
 	CreateArray<bool, 4>(member, "darkslayerDoubleTap", config.darkslayerDoubleTap);
 	Create<bool >(member, "airTauntEcstasy"    , config.airTauntEcstasy    );
+	Create<bool >(member, "threeSkyStars"      , config.threeSkyStars      );
+	Create<bool >(member, "groundTrick"        , config.groundTrick        );
 	Create<float>(member, "globalScale"        , config.globalScale        );
 
 	CreateArray<bool, countof(filterHelpers)>(member, "disableFilters", config.disableFilters);
@@ -643,6 +649,8 @@ void ToJSON(Config & Prep_arg(config))
 	Set<bool >(member["disableTimer"       ], config.disableTimer       );
 	SetArray<bool, 4>(member["darkslayerDoubleTap"], config.darkslayerDoubleTap);
 	Set<bool >(member["airTauntEcstasy"    ], config.airTauntEcstasy    );
+	Set<bool >(member["threeSkyStars"      ], config.threeSkyStars      );
+	Set<bool >(member["groundTrick"        ], config.groundTrick        );
 	Set<float>(member["globalScale"        ], config.globalScale        );
 
 	SetArray<bool, countof(filterHelpers)>(member["disableFilters"], config.disableFilters);
@@ -846,6 +854,8 @@ void ToConfig(Config & Prep_arg(config))
 	config.disableTimer        = Get<bool >(member["disableTimer"       ]);
 	GetArray<bool, 4>(config.darkslayerDoubleTap, member["darkslayerDoubleTap"]);
 	config.airTauntEcstasy     = Get<bool >(member["airTauntEcstasy"    ]);
+	config.threeSkyStars       = Get<bool >(member["threeSkyStars"      ]);
+	config.groundTrick         = Get<bool >(member["groundTrick"        ]);
 	config.globalScale         = Get<float>(member["globalScale"        ]);
 
 	GetArray<bool, countof(filterHelpers)>(config.disableFilters, member["disableFilters"]);

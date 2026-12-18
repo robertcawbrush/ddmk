@@ -1964,6 +1964,12 @@ void DanteSection()
 
 			ResetConfig(airTauntEcstasy);
 			AirTauntEcstasy::Toggle(activeConfig.airTauntEcstasy);
+
+			ResetConfig(threeSkyStars);
+			ToggleThreeSkyStars(activeConfig.threeSkyStars);
+
+			ResetConfig(groundTrick);
+			GroundTrick::Toggle(activeConfig.groundTrick);
 		}
 		ImGui::Text("");
 
@@ -2026,26 +2032,76 @@ void DanteSection()
 
 
 
-		if
-		(
-			GUI_Checkbox2
-			(
-				"Air Taunt Ecstasy",
-				activeConfig.airTauntEcstasy,
-				queuedConfig.airTauntEcstasy
-			)
-		)
+		if (ImGui::TreeNode("DMCV Changes"))
 		{
-			AirTauntEcstasy::Toggle(activeConfig.airTauntEcstasy);
+			ImGui::Text("");
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Air Taunt Ecstasy",
+					activeConfig.airTauntEcstasy,
+					queuedConfig.airTauntEcstasy
+				)
+			)
+			{
+				AirTauntEcstasy::Toggle(activeConfig.airTauntEcstasy);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"Taunt in the air throws Lucifer's rose (air Ecstasy),\n"
+				"launching enemies and setting off Lucifer's pins.\n"
+				"You keep the devil arm you have equipped."
+			);
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Three Sky Stars In Devil Trigger",
+					activeConfig.threeSkyStars,
+					queuedConfig.threeSkyStars
+				)
+			)
+			{
+				ToggleThreeSkyStars(activeConfig.threeSkyStars);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"In Devil Trigger, Trickster's Sky Star can be used\n"
+				"three times before landing. Outside Devil Trigger it stays at one."
+			);
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Ground Trick",
+					activeConfig.groundTrick,
+					queuedConfig.groundTrick
+				)
+			)
+			{
+				GroundTrick::Toggle(activeConfig.groundTrick);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"In Trickster, hold lock-on, flick the stick back then forward and\n"
+				"press style (still holding forward) to trick to the enemy and come\n"
+				"out standing on the ground. It resets Air Trick, so Air Trick then\n"
+				"Ground Trick gets you across the arena fast."
+			);
+
+			ImGui::Text("");
+			ImGui::TreePop();
 		}
-		ImGui::SameLine();
-		TooltipHelper
-		(
-			"(?)",
-			"Taunt in the air throws Lucifer's rose (air Ecstasy),\n"
-			"launching enemies and setting off Lucifer's pins.\n"
-			"You keep the devil arm you have equipped."
-		);
 
 
 
