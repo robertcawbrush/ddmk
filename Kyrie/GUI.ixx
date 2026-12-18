@@ -1968,6 +1968,9 @@ void DanteSection()
 			ResetConfig(threeSkyStars);
 			ToggleThreeSkyStars(activeConfig.threeSkyStars);
 
+			ResetConfig(doubleMustangHeight);
+			MustangHeight::Toggle(activeConfig.doubleMustangHeight);
+
 			ResetConfig(groundTrick);
 			GroundTrick::Toggle(activeConfig.groundTrick);
 		}
@@ -2075,6 +2078,26 @@ void DanteSection()
 				"(?)",
 				"In Devil Trigger, Trickster's Sky Star can be used\n"
 				"three times before landing. Outside Devil Trigger it stays at one."
+			);
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Double Mustang Height",
+					activeConfig.doubleMustangHeight,
+					queuedConfig.doubleMustangHeight
+				)
+			)
+			{
+				MustangHeight::Toggle(activeConfig.doubleMustangHeight);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"Mustang (Trickster dash into an enemy) launches Dante\n"
+				"twice as high."
 			);
 
 			if

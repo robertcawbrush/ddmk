@@ -159,6 +159,8 @@ export struct Config
 	bool airTauntEcstasy = false;
 	// Devil Trigger allows three Sky Stars per jump instead of two.
 	bool threeSkyStars = false;
+	// Mustang (Trickster dash into an enemy) launches twice as high.
+	bool doubleMustangHeight = false;
 	// Lock-on, back then forward + style does DMC5's Ground Trick.
 	bool groundTrick = false;
 
@@ -437,6 +439,7 @@ void CreateMembers(Config & Prep_arg(config))
 	CreateArray<bool, 4>(member, "darkslayerDoubleTap", config.darkslayerDoubleTap);
 	Create<bool >(member, "airTauntEcstasy"    , config.airTauntEcstasy    );
 	Create<bool >(member, "threeSkyStars"      , config.threeSkyStars      );
+	Create<bool >(member, "doubleMustangHeight", config.doubleMustangHeight);
 	Create<bool >(member, "groundTrick"        , config.groundTrick        );
 	Create<float>(member, "globalScale"        , config.globalScale        );
 
@@ -650,6 +653,7 @@ void ToJSON(Config & Prep_arg(config))
 	SetArray<bool, 4>(member["darkslayerDoubleTap"], config.darkslayerDoubleTap);
 	Set<bool >(member["airTauntEcstasy"    ], config.airTauntEcstasy    );
 	Set<bool >(member["threeSkyStars"      ], config.threeSkyStars      );
+	Set<bool >(member["doubleMustangHeight"], config.doubleMustangHeight);
 	Set<bool >(member["groundTrick"        ], config.groundTrick        );
 	Set<float>(member["globalScale"        ], config.globalScale        );
 
@@ -855,6 +859,7 @@ void ToConfig(Config & Prep_arg(config))
 	GetArray<bool, 4>(config.darkslayerDoubleTap, member["darkslayerDoubleTap"]);
 	config.airTauntEcstasy     = Get<bool >(member["airTauntEcstasy"    ]);
 	config.threeSkyStars       = Get<bool >(member["threeSkyStars"      ]);
+	config.doubleMustangHeight = Get<bool >(member["doubleMustangHeight"]);
 	config.groundTrick         = Get<bool >(member["groundTrick"        ]);
 	config.globalScale         = Get<float>(member["globalScale"        ]);
 

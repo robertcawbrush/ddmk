@@ -759,6 +759,246 @@ namespaceEnd();
 
 
 
+// Double Mustang Height
+// Mustang is Dante state 0x28 (dmc4.exe+4EF580, motion 0x112), entered when a
+// Trickster dash runs into an enemy (dmc4_hook's AirMustang starts it with
+// SetState 0x28). The rise comes from the motion itself. Part 0 zeroes the
+// speeds (dmc4.exe+4EF635 writes actor+11F4). Part 2 (dmc4.exe+4EF78D) waits
+// for the rise to end, then sets gravity actor+1204 from the gravity table
+// (dmc4.exe+4EF7C0) and moves on to part 3, where Dante flies under gravity.
+//
+// To double the height, Dante's height (actor+44) is stored at the start and,
+// when gravity is set, he gets the upward speed that climbs the same height
+// again under that gravity: v = sqrt(2 * -gravity * rise).
+
+namespaceStart(MustangHeight);
+
+constexpr new_size_t actorCount = 8;
+constexpr float heightScale     = 2.0f;
+
+constexpr off_t startOff = 0x4EF635;
+constexpr off_t riseOff  = 0x4EF7C0;
+
+constexpr byte8 startBytes[] =
+{
+	0xF3, 0x0F, 0x11, 0x83, 0xF4, 0x11, 0x00, 0x00, // movss [ebx+000011F4],xmm0
+};
+
+constexpr byte8 riseBytes[] =
+{
+	0xD9, 0x9B, 0x04, 0x12, 0x00, 0x00, // fstp dword ptr [ebx+00001204]
+};
+
+struct ActorData
+{
+	byte8 * actor;
+	float   startY;
+};
+
+ActorData actors[actorCount] = {};
+
+template <typename T>
+T & Field(byte8 * addr, off_t off)
+{
+	return *reinterpret_cast<T *>(addr + off);
+}
+
+ActorData * FindActor(byte8 * actor)
+{
+	for_all(index, actorCount)
+	{
+		if (actors[index].actor == actor)
+		{
+			return &actors[index];
+		}
+	}
+
+	return 0;
+}
+
+float SquareRoot(float value)
+{
+	if (value <= 0.0f)
+	{
+		return 0.0f;
+	}
+
+	float result = (value > 1.0f) ? value : 1.0f;
+	for_all(index, 32)
+	{
+		result = (0.5f * (result + (value / result)));
+	}
+
+	return result;
+}
+
+void __cdecl OnStart(byte8 * actor)
+{
+	if (Field<uint32>(actor, 0x19AC) != CHARACTER::DANTE)
+	{
+		return;
+	}
+
+	auto data = FindActor(actor);
+	if (!data)
+	{
+		data = FindActor(0);
+	}
+
+	if (!data)
+	{
+		return;
+	}
+
+	data->actor  = actor;
+	data->startY = Field<float>(actor, 0x44);
+}
+
+void __cdecl OnRise(byte8 * actor)
+{
+	auto data = FindActor(actor);
+	if (!data)
+	{
+		return;
+	}
+
+	auto rise = (Field<float>(actor, 0x44) - data->startY);
+
+	*data = {};
+
+	auto gravity = Field<float>(actor, 0x1204);
+	if
+	(
+		(rise <= 0.0f) ||
+		(gravity >= 0.0f)
+	)
+	{
+		return;
+	}
+
+	auto extra = (rise * (heightScale - 1.0f));
+	auto speed = SquareRoot(2.0f * -gravity * extra);
+
+	auto & velocity = Field<float>(actor, 0x11F4);
+	if (velocity < 0.0f)
+	{
+		velocity = 0.0f;
+	}
+	velocity += speed;
+}
+
+bool Matches(byte8 * addr, const byte8 * bytes, new_size_t size)
+{
+	for_all(index, size)
+	{
+		if (addr[index] != bytes[index])
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+export void Toggle(bool enable)
+{
+	LogFunction(enable);
+
+	static bool run = false;
+	static bool ok = false;
+	static byte8 * startFunc = 0;
+	static byte8 * riseFunc = 0;
+
+	if (!run)
+	{
+		ok =
+		(
+			Matches((appBaseAddr + startOff), startBytes, sizeof(startBytes)) &&
+			Matches((appBaseAddr + riseOff ), riseBytes , sizeof(riseBytes ))
+		);
+
+		if (!ok)
+		{
+			Log("%s: unexpected bytes, not patched.", FUNC_NAME);
+		}
+		else
+		{
+			backupHelper.Save((appBaseAddr + startOff), sizeof(startBytes));
+			backupHelper.Save((appBaseAddr + riseOff ), sizeof(riseBytes ));
+
+			{
+				// xmm0 is used again right after, so keep it.
+				constexpr byte8 sect0[] =
+				{
+					0xF3, 0x0F, 0x11, 0x83, 0xF4, 0x11, 0x00, 0x00, // movss [ebx+000011F4],xmm0
+					0x83, 0xEC, 0x10,                               // sub esp,10
+					0x0F, 0x11, 0x04, 0x24,                         // movups [esp],xmm0
+					0x60,                                           // pushad
+					0x53,                                           // push ebx
+					0xE8, 0x00, 0x00, 0x00, 0x00,                   // call OnStart
+					0x83, 0xC4, 0x04,                               // add esp,04
+					0x61,                                           // popad
+					0x0F, 0x10, 0x04, 0x24,                         // movups xmm0,[esp]
+					0x83, 0xC4, 0x10,                               // add esp,10
+					0xC3,                                           // ret
+				};
+
+				auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+				CopyMemory(func.sect0, sect0, sizeof(sect0));
+				WriteCall((func.sect0 + 0x11), OnStart);
+
+				startFunc = func.addr;
+			}
+
+			{
+				constexpr byte8 sect0[] =
+				{
+					0xD9, 0x9B, 0x04, 0x12, 0x00, 0x00, // fstp dword ptr [ebx+00001204]
+					0x60,                               // pushad
+					0x53,                               // push ebx
+					0xE8, 0x00, 0x00, 0x00, 0x00,       // call OnRise
+					0x83, 0xC4, 0x04,                   // add esp,04
+					0x61,                               // popad
+					0xC3,                               // ret
+				};
+
+				auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+				CopyMemory(func.sect0, sect0, sizeof(sect0));
+				WriteCall((func.sect0 + 8), OnRise);
+
+				riseFunc = func.addr;
+			}
+		}
+	}
+
+	run = true;
+
+	if (!ok)
+	{
+		return;
+	}
+
+	if (enable)
+	{
+		WriteCall((appBaseAddr + startOff), startFunc, 3);
+		WriteCall((appBaseAddr + riseOff ), riseFunc , 1);
+	}
+	else
+	{
+		backupHelper.Restore(appBaseAddr + startOff);
+		backupHelper.Restore(appBaseAddr + riseOff );
+
+		for_all(index, actorCount)
+		{
+			actors[index] = {};
+		}
+	}
+}
+
+namespaceEnd();
+
+
+
 // Ground Trick
 // DMC5's Trickster move: hold lock-on, back then forward + style. Dante
 // tricks to the enemy like Air Trick but comes out on the ground.
