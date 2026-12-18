@@ -317,15 +317,14 @@ constexpr off_t darkslayerDoubleTapOffs[] =
 	*/
 };
 
-// style: 0 all styles (game default), 1 Trickster, 2 Swordmaster,
-// 3 Gunslinger, 4 Royalguard, 5 none.
-export void UpdateDarkslayerDoubleTap(uint8 style)
+// enable[index] true: double tapping that style switches to Darkslayer
+// (game default). Same order as darkslayerDoubleTapOffs.
+export void UpdateDarkslayerDoubleTap(const bool (&enable)[4])
 {
 	static bool run = false;
 
 	for_all(index, countof(darkslayerDoubleTapOffs))
 	{
-		bool enable = ((style == 0) || (style == (index + 1)));
 
 		auto addr = (appBaseAddr + darkslayerDoubleTapOffs[index]);
 		constexpr new_size_t size = 1;
@@ -335,7 +334,7 @@ export void UpdateDarkslayerDoubleTap(uint8 style)
 			backupHelper.Save(addr, size);
 		}
 
-		if (enable)
+		if (enable[index])
 		{
 			backupHelper.Restore(addr);
 		}

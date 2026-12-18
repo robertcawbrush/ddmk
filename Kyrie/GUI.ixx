@@ -1930,13 +1930,24 @@ void System()
 
 const char * darkslayerDoubleTapNames[] =
 {
-	"All Styles (Default)",
 	"Trickster",
 	"Swordmaster",
 	"Gunslinger",
 	"Royalguard",
-	"None",
 };
+
+void DarkslayerDoubleTapSetAll(bool enable)
+{
+	for_all(index, countof(darkslayerDoubleTapNames))
+	{
+		activeConfig.darkslayerDoubleTap[index] = enable;
+		queuedConfig.darkslayerDoubleTap[index] = enable;
+	}
+
+	::GUI::save = true;
+
+	UpdateDarkslayerDoubleTap(activeConfig.darkslayerDoubleTap);
+}
 
 void DanteSection()
 {
@@ -1948,45 +1959,72 @@ void DanteSection()
 
 		if (GUI_ResetButton())
 		{
-			ResetConfig(darkslayerDoubleTapStyle);
-			UpdateDarkslayerDoubleTap(activeConfig.darkslayerDoubleTapStyle);
+			ResetConfig(darkslayerDoubleTap);
+			UpdateDarkslayerDoubleTap(activeConfig.darkslayerDoubleTap);
 		}
 		ImGui::Text("");
 
 
 
-		ImGui::PushItemWidth(200);
-
-		if
-		(
-			GUI_Combo2
-			(
-				"Darkslayer On Double Tap",
-				darkslayerDoubleTapNames,
-				activeConfig.darkslayerDoubleTapStyle,
-				queuedConfig.darkslayerDoubleTapStyle
-			)
-		)
-		{
-			UpdateDarkslayerDoubleTap(activeConfig.darkslayerDoubleTapStyle);
-		}
-
-		ImGui::PopItemWidth();
-
+		ImGui::Text("Darkslayer On Double Tap");
 		ImGui::SameLine();
 		TooltipHelper
 		(
 			"(?)",
-			"Which style switches to Darkslayer when you press its button\n"
-			"while already in it. The other styles just stay in their style."
+			"Ticked styles switch to Darkslayer when you press their button\n"
+			"while already in them. Unticked styles just stay in their style."
 		);
+
+		{
+			bool all  = true;
+			bool none = true;
+
+			for_all(index, countof(darkslayerDoubleTapNames))
+			{
+				if (queuedConfig.darkslayerDoubleTap[index])
+				{
+					none = false;
+				}
+				else
+				{
+					all = false;
+				}
+			}
+
+			// All: ticking turns every style on, unticking turns every style off.
+			if (GUI_Checkbox("All", all))
+			{
+				DarkslayerDoubleTapSetAll(all);
+			}
+
+			// None: ticking turns every style off, unticking turns every style back on.
+			if (GUI_Checkbox("None", none))
+			{
+				DarkslayerDoubleTapSetAll(!none);
+			}
+		}
+
+		for_all(index, countof(darkslayerDoubleTapNames))
+		{
+			if
+			(
+				GUI_Checkbox2
+				(
+					darkslayerDoubleTapNames[index],
+					activeConfig.darkslayerDoubleTap[index],
+					queuedConfig.darkslayerDoubleTap[index]
+				)
+			)
+			{
+				UpdateDarkslayerDoubleTap(activeConfig.darkslayerDoubleTap);
+			}
+		}
 
 
 
 		ImGui::Text("");
 	}
 }
-
 #pragma endregion
 
 #pragma region Training
