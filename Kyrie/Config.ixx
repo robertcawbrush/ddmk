@@ -152,6 +152,9 @@ export struct Config
 	bool infiniteHitPoints   = false;
 	bool infiniteMagicPoints = (debug) ? true : false;
 	bool disableTimer        = false;
+	// Which style switches to Darkslayer on double tap.
+	// 0 All (game default), 1 Trickster, 2 Swordmaster, 3 Gunslinger, 4 Royalguard, 5 None.
+	uint8 darkslayerDoubleTapStyle = 0;
 
 
 
@@ -425,6 +428,7 @@ void CreateMembers(Config & Prep_arg(config))
 	Create<bool >(member, "infiniteHitPoints"  , config.infiniteHitPoints  );
 	Create<bool >(member, "infiniteMagicPoints", config.infiniteMagicPoints);
 	Create<bool >(member, "disableTimer"       , config.disableTimer       );
+	Create<uint8>(member, "darkslayerDoubleTapStyle", config.darkslayerDoubleTapStyle);
 	Create<float>(member, "globalScale"        , config.globalScale        );
 
 	CreateArray<bool, countof(filterHelpers)>(member, "disableFilters", config.disableFilters);
@@ -634,6 +638,7 @@ void ToJSON(Config & Prep_arg(config))
 	Set<bool >(member["infiniteHitPoints"  ], config.infiniteHitPoints  );
 	Set<bool >(member["infiniteMagicPoints"], config.infiniteMagicPoints);
 	Set<bool >(member["disableTimer"       ], config.disableTimer       );
+	Set<uint8>(member["darkslayerDoubleTapStyle"], config.darkslayerDoubleTapStyle);
 	Set<float>(member["globalScale"        ], config.globalScale        );
 
 	SetArray<bool, countof(filterHelpers)>(member["disableFilters"], config.disableFilters);
@@ -835,6 +840,7 @@ void ToConfig(Config & Prep_arg(config))
 	config.infiniteHitPoints   = Get<bool >(member["infiniteHitPoints"  ]);
 	config.infiniteMagicPoints = Get<bool >(member["infiniteMagicPoints"]);
 	config.disableTimer        = Get<bool >(member["disableTimer"       ]);
+	config.darkslayerDoubleTapStyle = Get<uint8>(member["darkslayerDoubleTapStyle"]);
 	config.globalScale         = Get<float>(member["globalScale"        ]);
 
 	GetArray<bool, countof(filterHelpers)>(config.disableFilters, member["disableFilters"]);

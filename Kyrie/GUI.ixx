@@ -1926,6 +1926,69 @@ void System()
 
 #pragma endregion
 
+#pragma region Dante
+
+const char * darkslayerDoubleTapNames[] =
+{
+	"All Styles (Default)",
+	"Trickster",
+	"Swordmaster",
+	"Gunslinger",
+	"Royalguard",
+	"None",
+};
+
+void DanteSection()
+{
+	if (ImGui::CollapsingHeader("Dante"))
+	{
+		ImGui::Text("");
+
+
+
+		if (GUI_ResetButton())
+		{
+			ResetConfig(darkslayerDoubleTapStyle);
+			UpdateDarkslayerDoubleTap(activeConfig.darkslayerDoubleTapStyle);
+		}
+		ImGui::Text("");
+
+
+
+		ImGui::PushItemWidth(200);
+
+		if
+		(
+			GUI_Combo2
+			(
+				"Darkslayer On Double Tap",
+				darkslayerDoubleTapNames,
+				activeConfig.darkslayerDoubleTapStyle,
+				queuedConfig.darkslayerDoubleTapStyle
+			)
+		)
+		{
+			UpdateDarkslayerDoubleTap(activeConfig.darkslayerDoubleTapStyle);
+		}
+
+		ImGui::PopItemWidth();
+
+		ImGui::SameLine();
+		TooltipHelper
+		(
+			"(?)",
+			"Which style switches to Darkslayer when you press its button\n"
+			"while already in it. The other styles just stay in their style."
+		);
+
+
+
+		ImGui::Text("");
+	}
+}
+
+#pragma endregion
+
 #pragma region Training
 
 void TrainingSection()
@@ -2419,6 +2482,7 @@ void Main()
 		ArcadeSection();
 		BarsSection();
 		CameraSection();
+		DanteSection();
 
 		if constexpr (debug)
 		{

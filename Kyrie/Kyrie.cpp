@@ -130,6 +130,8 @@ uint32 DllMain
 		ToggleDisableTimer(false);
 		ToggleDisableTimer(activeConfig.disableTimer);
 
+		UpdateDarkslayerDoubleTap(activeConfig.darkslayerDoubleTapStyle);
+
 
 
 		Event::Toggle(false);
