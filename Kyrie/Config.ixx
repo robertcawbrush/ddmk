@@ -161,6 +161,8 @@ export struct Config
 	bool threeSkyStars = false;
 	// Lock-on, back then forward + style does DMC5's Ground Trick.
 	bool groundTrick = false;
+	// Trickster dashes link outside Devil Trigger too.
+	bool linkedDashes = false;
 
 
 
@@ -438,6 +440,7 @@ void CreateMembers(Config & Prep_arg(config))
 	Create<bool >(member, "airTauntEcstasy"    , config.airTauntEcstasy    );
 	Create<bool >(member, "threeSkyStars"      , config.threeSkyStars      );
 	Create<bool >(member, "groundTrick"        , config.groundTrick        );
+	Create<bool >(member, "linkedDashes"       , config.linkedDashes       );
 	Create<float>(member, "globalScale"        , config.globalScale        );
 
 	CreateArray<bool, countof(filterHelpers)>(member, "disableFilters", config.disableFilters);
@@ -651,6 +654,7 @@ void ToJSON(Config & Prep_arg(config))
 	Set<bool >(member["airTauntEcstasy"    ], config.airTauntEcstasy    );
 	Set<bool >(member["threeSkyStars"      ], config.threeSkyStars      );
 	Set<bool >(member["groundTrick"        ], config.groundTrick        );
+	Set<bool >(member["linkedDashes"       ], config.linkedDashes       );
 	Set<float>(member["globalScale"        ], config.globalScale        );
 
 	SetArray<bool, countof(filterHelpers)>(member["disableFilters"], config.disableFilters);
@@ -856,6 +860,7 @@ void ToConfig(Config & Prep_arg(config))
 	config.airTauntEcstasy     = Get<bool >(member["airTauntEcstasy"    ]);
 	config.threeSkyStars       = Get<bool >(member["threeSkyStars"      ]);
 	config.groundTrick         = Get<bool >(member["groundTrick"        ]);
+	config.linkedDashes        = Get<bool >(member["linkedDashes"       ]);
 	config.globalScale         = Get<float>(member["globalScale"        ]);
 
 	GetArray<bool, countof(filterHelpers)>(config.disableFilters, member["disableFilters"]);

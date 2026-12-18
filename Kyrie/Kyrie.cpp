@@ -141,6 +141,9 @@ uint32 DllMain
 		GroundTrick::Toggle(false);
 		GroundTrick::Toggle(activeConfig.groundTrick);
 
+		ToggleLinkedDashes(false);
+		ToggleLinkedDashes(activeConfig.linkedDashes);
+
 
 
 		Event::Toggle(false);

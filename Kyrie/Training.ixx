@@ -388,6 +388,66 @@ export void ToggleThreeSkyStars(bool enable)
 
 
 
+// Linked Dashes Without Devil Trigger
+// Trickster's Dash is move 0x5B. dmc4.exe+4D7ADD starts it (state 0x24) at
+// once in Devil Trigger (vtable slot 0x31C), but outside it refuses while the
+// previous state ([actor+1A00]) is already a dash, so dashes can't be linked.
+// Making the Devil Trigger branch unconditional links them as in DMC5.
+export void ToggleLinkedDashes(bool enable)
+{
+	LogFunction(enable);
+
+	static bool run = false;
+	static bool ok = false;
+
+	auto addr = (appBaseAddr + 0x4D7AEB);
+	constexpr new_size_t size = 1;
+	/*
+	dmc4.exe+4D7AE9 - 3C 01                - cmp al,01
+	dmc4.exe+4D7AEB - 74 09                - je dmc4.exe+4D7AF6
+	dmc4.exe+4D7AED - 83 BE 001A0000 24    - cmp dword ptr [esi+00001A00],24
+	dmc4.exe+4D7AF4 - 74 C2                - je dmc4.exe+4D7AB8
+	*/
+
+	if (!run)
+	{
+		ok =
+		(
+			(addr[0] == 0x74) &&
+			(addr[1] == 0x09) &&
+			(addr[4] == 0xBE) &&
+			(addr[9] == 0x24)
+		);
+
+		if (!ok)
+		{
+			Log("%s: unexpected bytes, not patched.", FUNC_NAME);
+		}
+		else
+		{
+			backupHelper.Save(addr, size);
+		}
+	}
+
+	run = true;
+
+	if (!ok)
+	{
+		return;
+	}
+
+	if (enable)
+	{
+		Write<byte8>(addr, 0xEB);
+	}
+	else
+	{
+		backupHelper.Restore(addr);
+	}
+}
+
+
+
 // Air Taunt Ecstasy
 // Taunt in the air makes Dante do Lucifer's air lock-on back attack (Ecstasy,
 // the rose throw that launches enemies and detonates Lucifer's pins), with

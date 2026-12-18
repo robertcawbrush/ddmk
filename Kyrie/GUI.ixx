@@ -1970,6 +1970,9 @@ void DanteSection()
 
 			ResetConfig(groundTrick);
 			GroundTrick::Toggle(activeConfig.groundTrick);
+
+			ResetConfig(linkedDashes);
+			ToggleLinkedDashes(activeConfig.linkedDashes);
 		}
 		ImGui::Text("");
 
@@ -2097,6 +2100,26 @@ void DanteSection()
 				"press style (still holding forward) to trick to the enemy and come\n"
 				"out standing on the ground. It resets Air Trick, so Air Trick then\n"
 				"Ground Trick gets you across the arena fast."
+			);
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Linked Dashes Without Devil Trigger",
+					activeConfig.linkedDashes,
+					queuedConfig.linkedDashes
+				)
+			)
+			{
+				ToggleLinkedDashes(activeConfig.linkedDashes);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"Trickster's Dash links into more dashes outside Devil Trigger,\n"
+				"the same way it does in Devil Trigger."
 			);
 
 			ImGui::Text("");
