@@ -284,3 +284,66 @@ export void ToggleDisableTimer(bool enable)
 
 	run = true;
 }
+
+// Dante's style switch (dmc4.exe+4D7240) picks Darkslayer (4) when the
+// pressed style button matches the current style. Turning the jne that guards
+// "mov [esi+00017518],4" into a jmp makes that press just reselect the same
+// style.
+// Game style ids: 0 Swordmaster, 1 Gunslinger, 2 Trickster, 3 Royalguard,
+// 4 Darkslayer. Each one confirmed in game.
+// The array below is in menu order: Trickster, Swordmaster, Gunslinger,
+// Royalguard.
+constexpr off_t darkslayerDoubleTapOffs[] =
+{
+	0x4D72B0, // Trickster
+	/*
+	dmc4.exe+4D72A9 - 83 BE 18750100 02 - cmp dword ptr [esi+00017518],02
+	dmc4.exe+4D72B0 - 75 0F             - jne dmc4.exe+4D72C1
+	*/
+	0x4D73C5, // Swordmaster
+	/*
+	dmc4.exe+4D73BE - 83 BE 18750100 00 - cmp dword ptr [esi+00017518],00
+	dmc4.exe+4D73C5 - 75 0C             - jne dmc4.exe+4D73D3
+	*/
+	0x4D736D, // Gunslinger
+	/*
+	dmc4.exe+4D7367 - 39 9E 18750100    - cmp [esi+00017518],ebx (ebx = 1)
+	dmc4.exe+4D736D - 75 0C             - jne dmc4.exe+4D737B
+	*/
+	0x4D730F, // Royalguard
+	/*
+	dmc4.exe+4D7308 - 83 BE 18750100 03 - cmp dword ptr [esi+00017518],03
+	dmc4.exe+4D730F - 75 0F             - jne dmc4.exe+4D7320
+	*/
+};
+
+// style: 0 all styles (game default), 1 Trickster, 2 Swordmaster,
+// 3 Gunslinger, 4 Royalguard, 5 none.
+export void UpdateDarkslayerDoubleTap(uint8 style)
+{
+	static bool run = false;
+
+	for_all(index, countof(darkslayerDoubleTapOffs))
+	{
+		bool enable = ((style == 0) || (style == (index + 1)));
+
+		auto addr = (appBaseAddr + darkslayerDoubleTapOffs[index]);
+		constexpr new_size_t size = 1;
+
+		if (!run)
+		{
+			backupHelper.Save(addr, size);
+		}
+
+		if (enable)
+		{
+			backupHelper.Restore(addr);
+		}
+		else
+		{
+			Write<byte8>(addr, 0xEB);
+		}
+	}
+
+	run = true;
+}
