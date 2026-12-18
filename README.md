@@ -102,6 +102,38 @@ Copy `SavedGame00.DevilMayCry4SpecialEdition` to a secure and easily accessible 
 
 
 
+# Kyrie Options
+
+Kyrie is the Devil May Cry 4 part of the mod. Press `LEFT_CONTROL` + `D` to show or hide its main window (you can change this under `Key Bindings`). Settings are saved to `configs/Kyrie.json` in the Devil May Cry 4 root directory.
+
+## Dante
+
+Open the main window and expand the `Dante` section. `Reset` puts every option in it back to its default.
+
+### Darkslayer On Double Tap
+
+In the base game, pressing the button of the style you're already in switches Dante to Darkslayer. This option lets you choose which styles do that.
+
+* A ticked style switches to Darkslayer on a double tap, as in the base game.
+* An unticked style just stays in that style.
+
+| Checkbox    | What it does                                                                  |
+| ---         | ---                                                                           |
+| All         | Ticking it ticks every style. Unticking it unticks every style.               |
+| None        | Ticking it unticks every style. Unticking it ticks every style again.         |
+| Trickster   | Double tapping Trickster switches to Darkslayer.                              |
+| Swordmaster | Double tapping Swordmaster switches to Darkslayer.                            |
+| Gunslinger  | Double tapping Gunslinger switches to Darkslayer.                             |
+| Royalguard  | Double tapping Royalguard switches to Darkslayer.                             |
+
+`All` and `None` follow the four style boxes: with every style ticked `All` shows as ticked, and with every style unticked `None` shows as ticked.
+
+Default: every style ticked, which is the normal game behaviour.
+
+Saved as `darkslayerDoubleTap` in `configs/Kyrie.json`, one `true` or `false` per style in the order Trickster, Swordmaster, Gunslinger, Royalguard. The older `darkslayerDoubleTapStyle` setting from the previous dropdown version is ignored, so if you used it, set your styles again with the checkboxes.
+
+
+
 # Build
 
 | Download & Install                                             |
