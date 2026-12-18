@@ -346,3 +346,373 @@ export void UpdateDarkslayerDoubleTap(const bool (&enable)[4])
 
 	run = true;
 }
+
+
+// Air Taunt Ecstasy
+// Taunt in the air makes Dante do Lucifer's air lock-on back attack (Ecstasy,
+// the rose throw that launches enemies and detonates Lucifer's pins), with
+// whatever devil arm he has equipped. Port of dmc4_hook's "Taunt Ecstasy"
+// (MIT, github.com/muhopensores/dmc4_hook, src/mods/InputStates.cpp) to the
+// 2019 Special Edition exe.
+//
+// Dante (player actor) offsets used here:
+// 0x1924 buttons pressed this frame. Taunt is 8 (dmc4.exe+4C9DC0 maps config
+//        slot 0 to bit 8; Nero's taunt at dmc4.exe+512363 tests it).
+// 0x19AC character, 0 Dante.
+// 0x1A64 state flags: 1 on the ground, 2 in the air, 4 in an attack,
+//        0x40 grounded-only actions (dmc4.exe+4CD310 checks these).
+// 0x2374 7 weapon pointers. Weapon id at weapon+0x1880: 4 Rebellion,
+//        5 Gilgamesh, 6 Lucifer, 7-9 guns.
+// 0x23A4 equipped melee weapon id.
+// 0x3874 cancel windows, 0x2C each; window 3 is melee, 2 means open.
+//
+// Dante's attack table (dmc4.exe+CCE6F0) lists air Ecstasy as move 0x37
+// (Lucifer, lock-on back + melee, air only). The game starts table moves with
+// dmc4.exe+4CBC50 (eax actor, ecx move, push -1), which sets move bank 12.
+// Move 0x37 runs dmc4.exe+502AC0: it plays motion 0x412 and detonates the
+// pins. Lucifer's own update (vtable slot 0xC0, dmc4.exe+56B520) throws the
+// rose while the owner is in motion 0x411 or 0x412, so Lucifer has to be
+// visible (weapon+0x188C) for the throw even when it isn't equipped.
+// Lucifer's SetVisible (slot 0x1D0, dmc4.exe+56D0E0) resets the rose, so it
+// is held off while the rose is out.
+
+namespaceStart(AirTauntEcstasy);
+
+constexpr uint32 tauntButton     = 8;
+constexpr uint32 moveId          = 0x37;
+constexpr uint32 luciferId       = 6;
+constexpr uint32 roseFrames      = 200;
+constexpr new_size_t actorCount  = 8;
+
+constexpr off_t danteCheckActionsOff = 0x4D7900;
+constexpr off_t danteCheckActionsSlots[] =
+{
+	0xC77A88, // Dante vtable 0xC77728 + 0x360
+	0xC77FB0, // second Dante vtable, same slot
+};
+constexpr off_t luciferUpdateOff     = 0x56B520;
+constexpr off_t luciferUpdateSlot    = 0xC7F838; // Lucifer vtable 0xC7F778 + 0xC0
+constexpr off_t luciferSetVisibleOff = 0x56D0E0;
+constexpr off_t luciferSetVisibleSlot= 0xC7F948; // Lucifer vtable 0xC7F778 + 0x1D0
+constexpr off_t startAttackOff       = 0x4CBC50;
+
+bool enabled = false;
+
+struct RoseData
+{
+	byte8 * lucifer;
+	uint32  framesLeft;
+};
+
+RoseData roses[actorCount] = {};
+
+typedef void(__cdecl * StartAttack_t)(byte8 * actor, uint32 move);
+StartAttack_t StartAttack = 0;
+
+template <typename T>
+T & Field(byte8 * addr, off_t off)
+{
+	return *reinterpret_cast<T *>(addr + off);
+}
+
+RoseData * FindRose(byte8 * lucifer)
+{
+	for_all(index, actorCount)
+	{
+		if (roses[index].lucifer == lucifer)
+		{
+			return &roses[index];
+		}
+	}
+
+	return 0;
+}
+
+RoseData * NewRose(byte8 * lucifer)
+{
+	auto rose = FindRose(lucifer);
+	if (rose)
+	{
+		return rose;
+	}
+
+	for_all(index, actorCount)
+	{
+		if (!roses[index].lucifer)
+		{
+			roses[index].lucifer = lucifer;
+			return &roses[index];
+		}
+	}
+
+	return 0;
+}
+
+byte8 * FindLucifer(byte8 * actor)
+{
+	for_all(index, 7)
+	{
+		auto weapon = Field<byte8 *>(actor, (0x2374 + (index * 4)));
+		if
+		(
+			weapon &&
+			(Field<uint32>(weapon, 0x1880) == luciferId)
+		)
+		{
+			return weapon;
+		}
+	}
+
+	return 0;
+}
+
+bool TryStart(byte8 * actor)
+{
+	if (Field<uint32>(actor, 0x19AC) != CHARACTER::DANTE)
+	{
+		return false;
+	}
+
+	if (!(Field<uint32>(actor, 0x1924) & tauntButton))
+	{
+		return false;
+	}
+
+	// Air only, same test the game uses for air-only table moves.
+	auto flags = Field<uint32>(actor, 0x1A64);
+	if
+	(
+		!(flags & 2) ||
+		(flags & 1) ||
+		(flags & 0x40)
+	)
+	{
+		return false;
+	}
+
+	// During another attack, only when its melee cancel window is open.
+	if
+	(
+		(flags & 4) &&
+		(Field<uint32>(actor, (0x3874 + (3 * 0x2C))) != 2)
+	)
+	{
+		return false;
+	}
+
+	// Move unlocked (Dante vtable slot 0x1CC).
+	{
+		auto vtable = Field<byte8 *>(actor, 0);
+		auto IsMoveUnlocked = *reinterpret_cast<bool(__thiscall **)(byte8 *, uint32)>(vtable + 0x1CC);
+		if (!IsMoveUnlocked(actor, moveId))
+		{
+			return false;
+		}
+	}
+
+	auto lucifer = FindLucifer(actor);
+	if (!lucifer)
+	{
+		return false;
+	}
+
+	auto rose = NewRose(lucifer);
+	if (!rose)
+	{
+		return false;
+	}
+
+	rose->framesLeft = roseFrames;
+
+	Field<bool>(lucifer, 0x188C) = true;
+
+	StartAttack(actor, moveId);
+
+	// Keep the game from also starting its own taunt this frame.
+	Field<uint32>(actor, 0x1924) &= ~tauntButton;
+
+	return true;
+}
+
+bool __fastcall CheckActions(byte8 * actor, void *)
+{
+	if
+	(
+		enabled &&
+		TryStart(actor)
+	)
+	{
+		// What the original returns after it starts an attack.
+		return false;
+	}
+
+	return reinterpret_cast<bool(__thiscall *)(byte8 *)>(appBaseAddr + danteCheckActionsOff)(actor);
+}
+
+void __fastcall LuciferUpdate(byte8 * lucifer, void *)
+{
+	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + luciferUpdateOff)(lucifer);
+
+	auto rose = FindRose(lucifer);
+	if (!rose)
+	{
+		return;
+	}
+
+	auto owner = Field<byte8 *>(lucifer, 0x1888);
+
+	if (rose->framesLeft)
+	{
+		rose->framesLeft--;
+	}
+
+	// Still throwing.
+	if
+	(
+		owner &&
+		(Field<uint32>(owner, 0x1A14) == 12) &&
+		(Field<uint32>(owner, 0x1A74) == moveId)
+	)
+	{
+		return;
+	}
+
+	if (rose->framesLeft)
+	{
+		return;
+	}
+
+	// Put Lucifer away again unless it was equipped in the meantime.
+	if
+	(
+		owner &&
+		(Field<uint32>(owner, 0x23A4) != luciferId)
+	)
+	{
+		Field<bool>(lucifer, 0x188C) = false;
+	}
+
+	*rose = {};
+}
+
+void __fastcall LuciferSetVisible(byte8 * lucifer, void *, uint32 visible)
+{
+	auto rose = FindRose(lucifer);
+	if (rose)
+	{
+		// Skip the rose reset while ours is out. Showing it just sets the flag.
+		if (static_cast<uint8>(visible))
+		{
+			Field<bool>(lucifer, 0x188C) = true;
+		}
+
+		return;
+	}
+
+	reinterpret_cast<void(__thiscall *)(byte8 *, uint32)>(appBaseAddr + luciferSetVisibleOff)(lucifer, visible);
+}
+
+export void Toggle(bool enable)
+{
+	LogFunction(enable);
+
+	static bool run = false;
+
+	if (!run)
+	{
+		constexpr byte8 sect0[] =
+		{
+			0x8B, 0x44, 0x24, 0x04,       // mov eax,[esp+04]
+			0x8B, 0x4C, 0x24, 0x08,       // mov ecx,[esp+08]
+			0x6A, 0xFF,                   // push -01
+			0xE8, 0x00, 0x00, 0x00, 0x00, // call dmc4.exe+4CBC50
+			0xC3,                         // ret
+		};
+
+		auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+		CopyMemory(func.sect0, sect0, sizeof(sect0));
+		WriteCall((func.sect0 + 0xA), (appBaseAddr + startAttackOff));
+
+		StartAttack = reinterpret_cast<StartAttack_t>(func.addr);
+	}
+
+	enabled = enable;
+
+	if (!enable)
+	{
+		// Put back any Lucifer we pulled out.
+		for_all(index, actorCount)
+		{
+			auto & rose = roses[index];
+			if (!rose.lucifer)
+			{
+				continue;
+			}
+
+			auto owner = Field<byte8 *>(rose.lucifer, 0x1888);
+			if
+			(
+				owner &&
+				(Field<uint32>(owner, 0x23A4) != luciferId)
+			)
+			{
+				Field<bool>(rose.lucifer, 0x188C) = false;
+			}
+
+			rose = {};
+		}
+	}
+
+	static bool slotOk[4] = {};
+	new_size_t slotIndex = 0;
+
+	auto Slot = [&]
+	(
+		off_t slotOff,
+		off_t funcOff,
+		void * hook
+	)
+	{
+		auto addr = (appBaseAddr + slotOff);
+		auto & ok = slotOk[slotIndex++];
+
+		if (!run)
+		{
+			// Other exe builds have other addresses: leave them alone.
+			ok = (*reinterpret_cast<byte8 **>(addr) == (appBaseAddr + funcOff));
+			if (!ok)
+			{
+				Log("%s: slot %X does not hold %X, not patched.", FUNC_NAME, slotOff, funcOff);
+			}
+			else
+			{
+				backupHelper.Save(addr, 4);
+			}
+		}
+
+		if (!ok)
+		{
+			return;
+		}
+
+		if (enable)
+		{
+			Write<void *>(addr, hook);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
+		}
+	};
+
+	for_all(index, countof(danteCheckActionsSlots))
+	{
+		Slot(danteCheckActionsSlots[index], danteCheckActionsOff, CheckActions);
+	}
+	Slot(luciferUpdateSlot    , luciferUpdateOff    , LuciferUpdate    );
+	Slot(luciferSetVisibleSlot, luciferSetVisibleOff, LuciferSetVisible);
+
+	run = true;
+}
+
+namespaceEnd();
