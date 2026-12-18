@@ -138,6 +138,9 @@ uint32 DllMain
 		ToggleThreeSkyStars(false);
 		ToggleThreeSkyStars(activeConfig.threeSkyStars);
 
+		GroundTrick::Toggle(false);
+		GroundTrick::Toggle(activeConfig.groundTrick);
+
 
 
 		Event::Toggle(false);
