@@ -132,6 +132,9 @@ uint32 DllMain
 
 		UpdateDarkslayerDoubleTap(activeConfig.darkslayerDoubleTap);
 
+		AirTauntEcstasy::Toggle(false);
+		AirTauntEcstasy::Toggle(activeConfig.airTauntEcstasy);
+
 
 
 		Event::Toggle(false);

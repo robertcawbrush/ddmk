@@ -1961,6 +1961,9 @@ void DanteSection()
 		{
 			ResetConfig(darkslayerDoubleTap);
 			UpdateDarkslayerDoubleTap(activeConfig.darkslayerDoubleTap);
+
+			ResetConfig(airTauntEcstasy);
+			AirTauntEcstasy::Toggle(activeConfig.airTauntEcstasy);
 		}
 		ImGui::Text("");
 
@@ -2019,6 +2022,30 @@ void DanteSection()
 				UpdateDarkslayerDoubleTap(activeConfig.darkslayerDoubleTap);
 			}
 		}
+		ImGui::Text("");
+
+
+
+		if
+		(
+			GUI_Checkbox2
+			(
+				"Air Taunt Ecstasy",
+				activeConfig.airTauntEcstasy,
+				queuedConfig.airTauntEcstasy
+			)
+		)
+		{
+			AirTauntEcstasy::Toggle(activeConfig.airTauntEcstasy);
+		}
+		ImGui::SameLine();
+		TooltipHelper
+		(
+			"(?)",
+			"Taunt in the air throws Lucifer's rose (air Ecstasy),\n"
+			"launching enemies and setting off Lucifer's pins.\n"
+			"You keep the devil arm you have equipped."
+		);
 
 
 
