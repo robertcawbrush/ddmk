@@ -1964,6 +1964,9 @@ void DanteSection()
 
 			ResetConfig(airTauntEcstasy);
 			AirTauntEcstasy::Toggle(activeConfig.airTauntEcstasy);
+
+			ResetConfig(threeSkyStars);
+			ToggleThreeSkyStars(activeConfig.threeSkyStars);
 		}
 		ImGui::Text("");
 
@@ -2026,26 +2029,54 @@ void DanteSection()
 
 
 
-		if
-		(
-			GUI_Checkbox2
-			(
-				"Air Taunt Ecstasy",
-				activeConfig.airTauntEcstasy,
-				queuedConfig.airTauntEcstasy
-			)
-		)
+		if (ImGui::TreeNode("DMCV Changes"))
 		{
-			AirTauntEcstasy::Toggle(activeConfig.airTauntEcstasy);
+			ImGui::Text("");
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Air Taunt Ecstasy",
+					activeConfig.airTauntEcstasy,
+					queuedConfig.airTauntEcstasy
+				)
+			)
+			{
+				AirTauntEcstasy::Toggle(activeConfig.airTauntEcstasy);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"Taunt in the air throws Lucifer's rose (air Ecstasy),\n"
+				"launching enemies and setting off Lucifer's pins.\n"
+				"You keep the devil arm you have equipped."
+			);
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Three Sky Stars In Devil Trigger",
+					activeConfig.threeSkyStars,
+					queuedConfig.threeSkyStars
+				)
+			)
+			{
+				ToggleThreeSkyStars(activeConfig.threeSkyStars);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"In Devil Trigger, Trickster's Sky Star can be used\n"
+				"three times before landing. Outside Devil Trigger it stays at one."
+			);
+
+			ImGui::Text("");
+			ImGui::TreePop();
 		}
-		ImGui::SameLine();
-		TooltipHelper
-		(
-			"(?)",
-			"Taunt in the air throws Lucifer's rose (air Ecstasy),\n"
-			"launching enemies and setting off Lucifer's pins.\n"
-			"You keep the devil arm you have equipped."
-		);
 
 
 

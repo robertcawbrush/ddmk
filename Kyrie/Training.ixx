@@ -348,6 +348,46 @@ export void UpdateDarkslayerDoubleTap(const bool (&enable)[4])
 }
 
 
+// Three Sky Stars In Devil Trigger
+// Sky Star is Trickster move 0x5C. dmc4.exe+4D7B16 counts it in
+// [actor+174C0] (reset on landing) and allows it while the count is 0, or
+// while it is 1 or less in Devil Trigger ([actor+174AC] != 0). Raising that
+// compare to 2 allows a third one in Devil Trigger, as in DMC5.
+export void ToggleThreeSkyStars(bool enable)
+{
+	LogFunction(enable);
+
+	static bool run = false;
+
+	{
+		auto addr = (appBaseAddr + 0x4D7B2E);
+		constexpr new_size_t size = 1;
+		/*
+		dmc4.exe+4D7B26 - 8B 86 C0740100 - mov eax,[esi+000174C0]
+		dmc4.exe+4D7B2C - 83 F8 01       - cmp eax,01
+		dmc4.exe+4D7B2F - 7E 0E          - jle dmc4.exe+4D7B3F
+		*/
+
+		if (!run)
+		{
+			backupHelper.Save(addr, size);
+		}
+
+		if (enable)
+		{
+			Write<byte8>(addr, 2);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
+		}
+	}
+
+	run = true;
+}
+
+
+
 // Air Taunt Ecstasy
 // Taunt in the air makes Dante do Lucifer's air lock-on back attack (Ecstasy,
 // the rose throw that launches enemies and detonates Lucifer's pins), with
