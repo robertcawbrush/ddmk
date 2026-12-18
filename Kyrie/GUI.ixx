@@ -2094,9 +2094,9 @@ void DanteSection()
 			(
 				"(?)",
 				"In Trickster, hold lock-on, flick the stick back then forward and\n"
-				"press style (still holding forward) to Air Trick to the enemy and\n"
-				"come out on the ground instead of above it. Works on the ground\n"
-				"and in the air, and uses up the Air Trick like the normal one."
+				"press style (still holding forward) to trick to the enemy and come\n"
+				"out standing on the ground. It resets Air Trick, so Air Trick then\n"
+				"Ground Trick gets you across the arena fast."
 			);
 
 			ImGui::Text("");

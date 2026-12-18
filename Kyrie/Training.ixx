@@ -775,18 +775,26 @@ namespaceEnd();
 // dmc4.exe+4D7B97, which counts it in actor+174C4. Part 1 (dmc4.exe+4EF00B)
 // sets the speeds: horizontal actor+2400 and vertical actor+11F4, each the
 // distance to the target (actor+174E0, Y at +174E4) divided by the trick time
-// (actor+1CBC, from param+134). Vertical distance is capped at param+140.
-// For a Ground Trick the vertical speed is replaced with a drop that never
-// goes up, so Dante comes out level with or below the target and falls the
-// rest.
+// (actor+1CBC, from param+134). Part 3 ends at dmc4.exe+4EF537: it sets a
+// small upward pop (param+148) and switches to state 0xB (falling).
+//
+// For a Ground Trick, following dmc4_hook's Down Trick (MIT,
+// github.com/muhopensores/dmc4_hook, src/mods/TrickDown.cpp, made for the old
+// DX9 exe): the vertical speed is -200 during the trick, and at the end it
+// stays -200 and the state is 1 instead of 0xB, so Dante comes out standing
+// on the ground. The Air Trick count (actor+174C4) is reset there too, as
+// landing does, so Air Trick then Ground Trick can be chained.
 
 namespaceStart(GroundTrick);
 
 constexpr new_size_t actorCount = 8;
-constexpr float extraDrop       = 300.0f;
+constexpr float downSpeed       = -200.0f;
+constexpr uint32 fallState      = 0xB;
+constexpr uint32 groundState    = 1;
 
 constexpr off_t startOff = 0x4D7B97;
 constexpr off_t moveOff  = 0x4EF11F;
+constexpr off_t endOff   = 0x4EF53F;
 
 constexpr byte8 startBytes[] =
 {
@@ -796,6 +804,13 @@ constexpr byte8 startBytes[] =
 constexpr byte8 moveBytes[] =
 {
 	0xC7, 0x86, 0x18, 0x1A, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, // mov [esi+00001A18],00000002
+};
+
+constexpr byte8 endBytes[] =
+{
+	0x6A, 0x0B, // push 0B
+	0x8B, 0xCE, // mov ecx,esi
+	0xFF, 0xD0, // call eax
 };
 
 byte8 * actors[actorCount] = {};
@@ -869,50 +884,28 @@ void __cdecl OnStart(byte8 * actor)
 
 void __cdecl OnMove(byte8 * actor)
 {
+	if (!FindActor(actor))
+	{
+		return;
+	}
+
+	Field<float>(actor, 0x11F4) = downSpeed;
+}
+
+uint32 __cdecl OnEnd(byte8 * actor)
+{
 	auto slot = FindActor(actor);
 	if (!slot)
 	{
-		return;
+		return fallState;
 	}
 
 	*slot = 0;
 
-	// No target: plain Air Trick.
-	if (Field<uint8>(actor, 0x1CA6) != 1)
-	{
-		return;
-	}
+	Field<float >(actor, 0x11F4 ) = downSpeed;
+	Field<uint32>(actor, 0x174C4) = 0;
 
-	auto time = Field<float>(actor, 0x1CBC);
-	if (time <= 0.0f)
-	{
-		return;
-	}
-
-	auto drop = (Field<float>(actor, 0x174E4) - Field<float>(actor, 0x44));
-	if (drop > 0.0f)
-	{
-		drop = 0.0f;
-	}
-	drop -= extraDrop;
-
-	float limit = extraDrop;
-	auto param = Field<byte8 *>(actor, 0x248C);
-	if
-	(
-		param &&
-		(Field<float>(param, 0x140) > limit)
-	)
-	{
-		limit = Field<float>(param, 0x140);
-	}
-
-	if (drop < -limit)
-	{
-		drop = -limit;
-	}
-
-	Field<float>(actor, 0x11F4) = (drop / time);
+	return groundState;
 }
 
 bool Matches(byte8 * addr, const byte8 * bytes, new_size_t size)
@@ -936,13 +929,15 @@ export void Toggle(bool enable)
 	static bool ok = false;
 	static byte8 * startFunc = 0;
 	static byte8 * moveFunc = 0;
+	static byte8 * endFunc = 0;
 
 	if (!run)
 	{
 		ok =
 		(
 			Matches((appBaseAddr + startOff), startBytes, sizeof(startBytes)) &&
-			Matches((appBaseAddr + moveOff ), moveBytes , sizeof(moveBytes ))
+			Matches((appBaseAddr + moveOff ), moveBytes , sizeof(moveBytes )) &&
+			Matches((appBaseAddr + endOff  ), endBytes  , sizeof(endBytes  ))
 		);
 
 		if (!ok)
@@ -953,6 +948,7 @@ export void Toggle(bool enable)
 		{
 			backupHelper.Save((appBaseAddr + startOff), sizeof(startBytes));
 			backupHelper.Save((appBaseAddr + moveOff ), sizeof(moveBytes ));
+			backupHelper.Save((appBaseAddr + endOff  ), sizeof(endBytes  ));
 
 			{
 				constexpr byte8 sect0[] =
@@ -991,6 +987,29 @@ export void Toggle(bool enable)
 
 				moveFunc = func.addr;
 			}
+
+			{
+				// Replaces push 0B; mov ecx,esi; call eax (eax is SetState).
+				constexpr byte8 sect0[] =
+				{
+					0x50,                         // push eax
+					0x56,                         // push esi
+					0xE8, 0x00, 0x00, 0x00, 0x00, // call OnEnd
+					0x83, 0xC4, 0x04,             // add esp,04
+					0x8B, 0xD0,                   // mov edx,eax
+					0x58,                         // pop eax
+					0x52,                         // push edx
+					0x8B, 0xCE,                   // mov ecx,esi
+					0xFF, 0xD0,                   // call eax
+					0xC3,                         // ret
+				};
+
+				auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+				CopyMemory(func.sect0, sect0, sizeof(sect0));
+				WriteCall((func.sect0 + 2), OnEnd);
+
+				endFunc = func.addr;
+			}
 		}
 	}
 
@@ -1005,11 +1024,13 @@ export void Toggle(bool enable)
 	{
 		WriteCall((appBaseAddr + startOff), startFunc, 1);
 		WriteCall((appBaseAddr + moveOff ), moveFunc , 5);
+		WriteCall((appBaseAddr + endOff  ), endFunc  , 1);
 	}
 	else
 	{
 		backupHelper.Restore(appBaseAddr + startOff);
 		backupHelper.Restore(appBaseAddr + moveOff );
+		backupHelper.Restore(appBaseAddr + endOff  );
 
 		for_all(index, actorCount)
 		{
