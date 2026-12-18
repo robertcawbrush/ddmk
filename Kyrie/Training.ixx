@@ -415,8 +415,8 @@ export void ToggleLinkedDashes(bool enable)
 		(
 			(addr[0] == 0x74) &&
 			(addr[1] == 0x09) &&
-			(addr[4] == 0xBE) &&
-			(addr[9] == 0x24)
+			(addr[3] == 0xBE) &&
+			(addr[8] == 0x24)
 		);
 
 		if (!ok)
