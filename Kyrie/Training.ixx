@@ -854,7 +854,9 @@ void Fall(byte8 * actor, ActorData & data)
 	auto Carry = [&]()
 	{
 		Field<float>(actor, 0x11F4) = data.vy;
-		Field<float>(actor, 0x1204) = data.jumpGravity;
+		// Same gravity as the sail so the fall continues the same arc (the
+		// jump's own, 3 times heavier, made a sharp bend in game).
+		Field<float>(actor, 0x1204) = data.gravity;
 		Field<float>(actor, 0x2400) = forwardSpeed;
 		Field<float>(actor, 0x2408) = data.yaw;
 	};
