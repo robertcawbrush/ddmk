@@ -333,15 +333,16 @@ export void ToggleNeroDMCVSplit(bool enable)
 // levels, +2C damage types, +50 blown angle) from the shooter's list
 // ([object+2AC], count +68, items +6C, item+C = status) at dmc4.exe+21C17C
 // and dmc4.exe+21C2D9. Attack ids 7, 8, 9 are Blue Rose charge shot levels
-// 1-3 and 0x10 is the level 3 bomb (dmc4_hook ATTACK_ID). With this on, a
-// level 2 hit takes its reaction (attack levels, damage types, blown angle)
-// from level 1, so only level 3 knocks enemies away, as in DMC5. Damage and
-// everything else stay level 2's.
+// 1-3 and 0x10 is the level 3 bomb (dmc4_hook ATTACK_ID). Level 2's damage
+// type B is 3 (blown 2, the big knockback; level 1's is 2, blown). With this
+// on, level 2 hits use damage type B 0 (normal), so only level 3 knocks
+// enemies away. Damage and everything else stay level 2's.
 // Charge time: Nero's shot picks level 3 / 2 / 1 from the "reached" flags
 // (+D) of command 0x26 / 0x24 / 0x21 (dmc4.exe+515B61). Those are gun hold
 // commands of 420 / 240 / 60 frames. The command recognizer's hold step
 // (dmc4.exe+53BA61, edi actor, ecx progress entry, esi step, word +A =
-// frames) is hooked so for Nero they need 180 / 360 frames (3 s / 6 s).
+// frames) is hooked so for Nero level 1 never comes (frames above the
+// 10000 cap) and levels 2 / 3 need 180 / 360 frames (3 s / 6 s).
 namespaceStart(NeroChargeShot);
 
 constexpr off_t hookOffs[] =
@@ -365,25 +366,18 @@ constexpr byte8 holdBytes[] =
 
 constexpr off_t progressOff = 0x27B4;
 constexpr off_t progressSize = 0x14;
+constexpr uint32 chargeLv1Command = 0x21;
 constexpr uint32 chargeLv2Command = 0x24;
 constexpr uint32 chargeLv3Command = 0x26;
+constexpr uint32 chargeLv1Frames = 0xFFFF;
 constexpr uint32 chargeLv2Frames = 180;
 constexpr uint32 chargeLv3Frames = 360;
 
 constexpr uint32 statusSize = 0x6C;
-constexpr uint32 chargeShotLv1 = 7;
 constexpr uint32 chargeShotLv2 = 8;
 
-constexpr off_t reactionOffs[] =
-{
-	0x18, // attack level
-	0x1C, // attack level I
-	0x20, // attack level B
-	0x2C, // damage type
-	0x30, // damage type I
-	0x34, // damage type B
-	0x50, // blown angle type
-};
+constexpr off_t damageTypeBOff = 0x34;
+constexpr uint32 damageTypeNormal = 0;
 
 struct Copy
 {
@@ -401,43 +395,6 @@ T & Field(byte8 * addr, off_t off)
 	return *reinterpret_cast<T *>(addr + off);
 }
 
-byte8 * FindStatus(byte8 * object, uint32 attackId)
-{
-	auto list = Field<byte8 *>(object, 0x2AC);
-	if (!list)
-	{
-		return 0;
-	}
-
-	auto count = Field<uint32>(list, 0x68);
-	auto items = Field<byte8 **>(list, 0x6C);
-	if (!items)
-	{
-		return 0;
-	}
-
-	for (uint32 index = 0; index < count; index++)
-	{
-		auto item = items[index];
-		if (!item)
-		{
-			continue;
-		}
-
-		auto status = Field<byte8 *>(item, 0xC);
-		if
-		(
-			status &&
-			(Field<uint32>(status, 0x10) == attackId)
-		)
-		{
-			return status;
-		}
-	}
-
-	return 0;
-}
-
 // Returns the status the game copies into the hit.
 byte8 * __cdecl OnStatus
 (
@@ -452,19 +409,6 @@ byte8 * __cdecl OnStatus
 		(Field<uint32>(status, 0x10) != chargeShotLv2)
 	)
 	{
-		return status;
-	}
-
-	auto lv1 = FindStatus(object, chargeShotLv1);
-	if (!lv1)
-	{
-		static bool logged = false;
-		if (!logged)
-		{
-			logged = true;
-			Log("NeroChargeShot: no level 1 status next to level 2, left as is.");
-		}
-
 		return status;
 	}
 
@@ -504,26 +448,16 @@ byte8 * __cdecl OnStatus
 	copy->source = status;
 	CopyMemory(copy->data, status, statusSize);
 
-	for_all(index, countof(reactionOffs))
-	{
-		Field<uint32>(copy->data, reactionOffs[index]) = Field<uint32>(lv1, reactionOffs[index]);
-	}
+	Field<uint32>(copy->data, damageTypeBOff) = damageTypeNormal;
 
 	if (fresh)
 	{
 		Log
 		(
-			"NeroChargeShot: level 2 status %p takes level 1 reaction "
-			"(damage type %u/%u/%u -> %u/%u/%u, attack level %u -> %u).",
+			"NeroChargeShot: level 2 status %p damage type B %u -> %u.",
 			status,
-			Field<uint32>(status, 0x2C),
-			Field<uint32>(status, 0x30),
-			Field<uint32>(status, 0x34),
-			Field<uint32>(lv1, 0x2C),
-			Field<uint32>(lv1, 0x30),
-			Field<uint32>(lv1, 0x34),
-			Field<uint32>(status, 0x18),
-			Field<uint32>(lv1, 0x18)
+			Field<uint32>(status, damageTypeBOff),
+			damageTypeNormal
 		);
 	}
 
@@ -543,6 +477,11 @@ uint32 __cdecl OnHoldFrames
 	if (Field<uint32>(actor, 0x19AC) != CHARACTER::NERO)
 	{
 		return frames;
+	}
+
+	if (entry == (actor + progressOff + (chargeLv1Command * progressSize)))
+	{
+		return chargeLv1Frames;
 	}
 
 	if (entry == (actor + progressOff + (chargeLv2Command * progressSize)))
