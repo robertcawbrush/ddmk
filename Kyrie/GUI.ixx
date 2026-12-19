@@ -2178,9 +2178,10 @@ void DanteSection()
 			TooltipHelper
 			(
 				"(?)",
-				"With Gilgamesh, air melee does a hook then an uppercut,\n"
-				"and melee again does an overhead punch down (Shocking).\n"
-				"It replaces Full House. Built from DMC4's own Gilgamesh moves."
+				"With Gilgamesh, lock-on + melee in the air does a hook then an\n"
+				"uppercut, and melee again does an overhead punch down (Shocking).\n"
+				"Air melee without lock-on is still Full House.\n"
+				"Built from DMC4's own Gilgamesh moves."
 			);
 
 			ImGui::Text("");

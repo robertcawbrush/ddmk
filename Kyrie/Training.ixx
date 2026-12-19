@@ -1378,9 +1378,9 @@ namespaceEnd();
 
 
 // Feather Combo
-// DMC5's air Balrog Feather Combo on Gilgamesh: in the air, melee does a
-// hook then an uppercut, and melee again does a big overhead punch that
-// spikes the enemy down. DMC4 has no such move, so it is built from
+// DMC5's air Balrog Feather Combo on Gilgamesh: in the air, lock-on + melee
+// does a hook then an uppercut, and melee again does a big overhead punch
+// that spikes the enemy down. Without lock-on, air melee is still Full House. DMC4 has no such move, so it is built from
 // Gilgamesh's own moves (names and ids from dmc4_hook's ATCK_ID list, MIT,
 // github.com/muhopensores/dmc4_hook, src/sdk/ReClass_Internal.hpp):
 //   hook     move 0x1B, Combo A2 (right body blow)
@@ -1388,9 +1388,10 @@ namespaceEnd();
 //   overhead move 0x25, Shocking (Swordmaster air punch into the ground)
 //
 // Gilgamesh's plain air melee is Full House, move 0x20 (attack table entry
-// 32). Every Dante attack starts through dmc4.exe+4CBC50 (eax actor, ecx
-// move), so a jump there swaps 0x20 for the hook, or for the overhead while
-// the uppercut is playing.
+// 32), with or without lock-on (actor+1920 held buttons, lock-on 0x10).
+// Every Dante attack starts through dmc4.exe+4CBC50 (eax actor, ecx move), so
+// a jump there swaps 0x20 for the hook when lock-on is held, or for the next
+// step while the chain is playing.
 //
 // The chain runs in Dante's per-frame attack update, vtable slot 0x390
 // (dmc4.exe+4F1E70, switch on the move id at actor+1A74). When the hook's
@@ -1400,6 +1401,7 @@ namespaceEnd();
 namespaceStart(FeatherCombo);
 
 constexpr uint32 meleeButton    = 1;
+constexpr uint32 lockOnButton   = 0x10;
 constexpr uint32 fullHouseMove  = 0x20;
 constexpr uint32 hookMove       = 0x1B;
 constexpr uint32 uppercutMove   = 0x27;
@@ -1543,6 +1545,12 @@ uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 		*data = {};
 
 		return overheadMove;
+	}
+
+	// Without lock-on, air melee stays Full House (the dive kick).
+	if (!(Field<uint32>(actor, 0x1920) & lockOnButton))
+	{
+		return move;
 	}
 
 	data = NewActor(actor);
