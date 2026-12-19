@@ -837,10 +837,8 @@ bool TryStart(byte8 * actor)
 		}
 	}
 
-	if (Field<uint8>(actor, 0x2FB0) != 1)
-	{
-		return Refuse("2FB0 not 1");
-	}
+	// The ground taunt also needs byte actor+2FB0 == 1; it reads 0 in the
+	// air (in game), so it is left out here.
 
 	auto data = FindActor(actor, true);
 	if
