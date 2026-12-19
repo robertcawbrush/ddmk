@@ -3573,3 +3573,370 @@ export void SetMove(uint32 index)
 }
 
 namespaceEnd();
+
+
+
+// Bringer Knuckle
+// DMC5's Knuckle: pressing Devil Bringer during a Red Queen attack makes
+// Nero's Devil Trigger stand (the ghost behind him) throw a punch on its own,
+// while Nero carries on with his move. Based on dmc4_hook's "Guardian Devil"
+// (DtKnuckle.cpp, MIT, github.com/muhopensores/dmc4_hook), which does this
+// on the old DX9 exe; this is a smaller first version for the Special
+// Edition.
+//
+// The stand (class uPlNeroDevil, 0x2D10 bytes) is at Nero actor+F30C. Its
+// update is vtable 0xC7DBE8 slot 0xC0 (dmc4.exe+55F0E0), which runs the
+// action mode at stand+2AF8 through dmc4.exe+5602E0. dmc4.exe+560190 (edi
+// stand, push mode) sets the mode. Mode 4 (dmc4.exe+560F70) is a stand
+// attack: it plays motion stand+2B04 (word stand+2B08, start frame
+// stand+2B0C) once stand+2B14 is 0, then goes back to mode 0. It drops the
+// attack unless the stand is out (stand+2B19, set in Devil Trigger; it also
+// makes the stand drawn, dmc4.exe+55F165), Nero's state is one it allows
+// (table dmc4.exe+12C93B8: state 12 with moves 9-0x29, state 0x1F, state 1),
+// and Nero+F308 (a motion flag) is set. Here the stand is shown for the punch
+// and those two checks are passed for the call.
+// dmc4_hook's field offsets are 0x850 lower (22A8 mode, 22B4 motion, 22C4,
+// 22C8 follow, 22C9 out).
+
+namespaceStart(BringerKnuckle);
+
+constexpr uint32 bringerButton   = 0x400;
+constexpr uint32 attackBank      = 12;
+constexpr uint32 firstRedQueen   = 9;
+constexpr uint32 lastRedQueen    = 0x29;
+constexpr uint32 standAttackMode = 4;
+constexpr uint32 punchMotion     = 0x31C;
+constexpr uint32 allowedState    = 1;
+constexpr new_size_t standCount  = 4;
+
+constexpr off_t standUpdateOff   = 0x55F0E0;
+constexpr off_t standUpdateSlot  = 0xC7DCA8; // vtable 0xC7DBE8 + 0xC0
+constexpr off_t setModeOff       = 0x560190;
+constexpr off_t mode4CallOff     = 0x560326; // call dmc4.exe+560F70
+constexpr off_t mode4Off         = 0x560F70;
+
+struct StandData
+{
+	byte8 * stand;
+	bool    active;
+	uint8   savedOut;
+	uint32  cooldown;
+	uint32  frames;
+	// Owner fields swapped for the mode 4 call.
+	bool    swapped;
+	uint32  savedState;
+	uint8   savedFlag;
+};
+
+StandData stands[standCount] = {};
+bool   enabled       = false;
+uint32 cooldownFrames = 20;
+
+typedef void(__cdecl * SetMode_t)(byte8 * stand, uint32 mode);
+SetMode_t SetMode = 0;
+
+template <typename T>
+T & Field(byte8 * addr, off_t off)
+{
+	return *reinterpret_cast<T *>(addr + off);
+}
+
+StandData * FindStand(byte8 * stand, bool create)
+{
+	for_all(index, standCount)
+	{
+		if (stands[index].stand == stand)
+		{
+			return &stands[index];
+		}
+	}
+
+	if (!create)
+	{
+		return 0;
+	}
+
+	for_all(index, standCount)
+	{
+		if (!stands[index].stand)
+		{
+			stands[index] = {};
+			stands[index].stand = stand;
+
+			return &stands[index];
+		}
+	}
+
+	return 0;
+}
+
+void TryPunch(byte8 * stand, StandData & data)
+{
+	auto owner = Field<byte8 *>(stand, 0x1880);
+	if
+	(
+		!owner ||
+		(Field<uint32>(owner, 0x19AC) != CHARACTER::NERO) ||
+		!(Field<uint32>(owner, 0x1924) & bringerButton)
+	)
+	{
+		return;
+	}
+
+	auto move = Field<uint32>(owner, 0x1A74);
+	if
+	(
+		(Field<uint32>(owner, 0x1A14) != attackBank) ||
+		(move < firstRedQueen) ||
+		(move > lastRedQueen) ||
+		data.cooldown ||
+		(Field<uint32>(stand, 0x2AF8) == 7) // holding a Snatch
+	)
+	{
+		Log("BringerKnuckle: press skipped, bank %u move %X cooldown %u mode %u", Field<uint32>(owner, 0x1A14), move, data.cooldown, Field<uint32>(stand, 0x2AF8));
+
+		return;
+	}
+
+	if (!data.active)
+	{
+		data.savedOut = Field<uint8>(stand, 0x2B19);
+	}
+
+	data.active   = true;
+	data.cooldown = cooldownFrames;
+	data.frames   = 0;
+
+	Field<uint8>(stand, 0x2B19) = 1;
+
+	// Start at Nero, facing his way.
+	Field<float>(stand, 0x40  ) = Field<float>(owner, 0x40);
+	Field<float>(stand, 0x44  ) = Field<float>(owner, 0x44);
+	Field<float>(stand, 0x48  ) = Field<float>(owner, 0x48);
+	Field<float>(stand, 0x2B30) = Field<float>(owner, 0x1540);
+
+	SetMode(stand, standAttackMode);
+
+	Field<uint32>(stand, 0x2B14) = 0;
+	Field<uint32>(stand, 0x2B04) = punchMotion;
+	Field<uint16>(stand, 0x2B08) = 4;
+	Field<float >(stand, 0x2B0C) = 0.0f;
+	Field<uint8 >(stand, 0x2B18) = 1;
+
+	Log("BringerKnuckle: punch, move %X, out was %u", move, data.savedOut);
+}
+
+void __fastcall StandUpdate(byte8 * stand, void *)
+{
+	auto data = enabled ? FindStand(stand, true) : 0;
+
+	if (data)
+	{
+		if (data->cooldown)
+		{
+			data->cooldown--;
+		}
+
+		TryPunch(stand, *data);
+	}
+
+	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + standUpdateOff)(stand);
+
+	if
+	(
+		data &&
+		data->active
+	)
+	{
+		data->frames++;
+
+		if (Field<uint32>(stand, 0x2AF8) != standAttackMode)
+		{
+			Log("BringerKnuckle: punch over after %u frames", data->frames);
+
+			data->active = false;
+			Field<uint8>(stand, 0x2B19) = data->savedOut;
+		}
+	}
+}
+
+// Around the mode 4 handler (eax stand).
+void __cdecl PreMode4(byte8 * stand)
+{
+	auto data = enabled ? FindStand(stand, false) : 0;
+	if
+	(
+		!data ||
+		!data->active
+	)
+	{
+		return;
+	}
+
+	auto owner = Field<byte8 *>(stand, 0x1880);
+	if (!owner)
+	{
+		return;
+	}
+
+	data->swapped    = true;
+	data->savedState = Field<uint32>(owner, 0x1A00);
+	data->savedFlag  = Field<uint8 >(owner, 0xF308);
+
+	Field<uint32>(owner, 0x1A00) = allowedState;
+	Field<uint8 >(owner, 0xF308) = 1;
+	Field<uint8 >(stand, 0x2B19) = 1;
+}
+
+void __cdecl PostMode4(byte8 * stand)
+{
+	auto data = enabled ? FindStand(stand, false) : 0;
+	if
+	(
+		!data ||
+		!data->swapped
+	)
+	{
+		return;
+	}
+
+	data->swapped = false;
+
+	auto owner = Field<byte8 *>(stand, 0x1880);
+	if (!owner)
+	{
+		return;
+	}
+
+	Field<uint32>(owner, 0x1A00) = data->savedState;
+	Field<uint8 >(owner, 0xF308) = data->savedFlag;
+}
+
+export void Toggle(bool enable)
+{
+	LogFunction(enable);
+
+	static bool run      = false;
+	static bool slotOk   = false;
+	static bool callOk   = false;
+	static byte8 * mode4Func = 0;
+
+	auto slotAddr = (appBaseAddr + standUpdateSlot);
+	auto callAddr = (appBaseAddr + mode4CallOff);
+
+	if (!run)
+	{
+		run = true;
+
+		// cdecl (stand, mode) -> dmc4.exe+560190 (edi stand, push mode).
+		{
+			constexpr byte8 sect0[] =
+			{
+				0x57,                         // push edi
+				0x8B, 0x7C, 0x24, 0x08,       // mov edi,[esp+08]
+				0xFF, 0x74, 0x24, 0x0C,       // push [esp+0C]
+				0xE8, 0x00, 0x00, 0x00, 0x00, // call dmc4.exe+560190
+				0x5F,                         // pop edi
+				0xC3,                         // ret
+			};
+
+			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+			CopyMemory(func.sect0, sect0, sizeof(sect0));
+			WriteCall((func.sect0 + 9), (appBaseAddr + setModeOff));
+
+			SetMode = reinterpret_cast<SetMode_t>(func.addr);
+		}
+
+		// Replaces "call dmc4.exe+560F70" (eax stand).
+		{
+			constexpr byte8 sect0[] =
+			{
+				0x50,                         // push eax
+				0x50,                         // push eax
+				0xE8, 0x00, 0x00, 0x00, 0x00, // call PreMode4
+				0x83, 0xC4, 0x04,             // add esp,04
+				0x8B, 0x04, 0x24,             // mov eax,[esp]
+				0xE8, 0x00, 0x00, 0x00, 0x00, // call dmc4.exe+560F70
+				0x58,                         // pop eax
+				0x50,                         // push eax
+				0xE8, 0x00, 0x00, 0x00, 0x00, // call PostMode4
+				0x83, 0xC4, 0x04,             // add esp,04
+				0xC3,                         // ret
+			};
+
+			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+			CopyMemory(func.sect0, sect0, sizeof(sect0));
+			WriteCall((func.sect0 + 2   ), PreMode4);
+			WriteCall((func.sect0 + 0xD ), (appBaseAddr + mode4Off));
+			WriteCall((func.sect0 + 0x14), PostMode4);
+
+			mode4Func = func.addr;
+		}
+
+		slotOk = (*reinterpret_cast<byte8 **>(slotAddr) == (appBaseAddr + standUpdateOff));
+		if (!slotOk)
+		{
+			Log("%s: slot %X does not hold %X, not patched.", FUNC_NAME, standUpdateSlot, standUpdateOff);
+		}
+		else
+		{
+			backupHelper.Save(slotAddr, 4);
+		}
+
+		callOk =
+		(
+			(callAddr[0] == 0xE8) &&
+			((callAddr + 5 + *reinterpret_cast<int32 *>(callAddr + 1)) == (appBaseAddr + mode4Off))
+		);
+		if (!callOk)
+		{
+			Log("%s: unexpected bytes at %X, not patched.", FUNC_NAME, mode4CallOff);
+		}
+		else
+		{
+			backupHelper.Save(callAddr, 5);
+		}
+	}
+
+	if (!enable)
+	{
+		for_all(index, standCount)
+		{
+			auto & data = stands[index];
+			if
+			(
+				data.stand &&
+				data.active
+			)
+			{
+				Field<uint8>(data.stand, 0x2B19) = data.savedOut;
+			}
+
+			data = {};
+		}
+	}
+
+	enabled = enable;
+
+	if
+	(
+		!slotOk ||
+		!callOk
+	)
+	{
+		return;
+	}
+
+	if (enable)
+	{
+		Write<void *>(slotAddr, StandUpdate);
+		WriteCall(callAddr, mode4Func);
+	}
+	else
+	{
+		backupHelper.Restore(slotAddr);
+		backupHelper.Restore(callAddr);
+	}
+}
+
+namespaceEnd();

@@ -1948,6 +1948,9 @@ void NeroSection()
 			ResetConfig(neroShowdownSpeed);
 			ResetConfig(neroShowdownSpeedMult);
 
+			ResetConfig(neroBringerKnuckle);
+			BringerKnuckle::Toggle(activeConfig.neroBringerKnuckle);
+
 			ResetConfig(neroAirTaunt);
 			ResetConfig(neroAirTauntForward);
 			ResetConfig(neroAirTauntFallArc);
@@ -2083,6 +2086,27 @@ void NeroSection()
 				ImGui::PopItemWidth();
 				ImGui::EndDisabled();
 			}
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Bringer Knuckle",
+					activeConfig.neroBringerKnuckle,
+					queuedConfig.neroBringerKnuckle
+				)
+			)
+			{
+				BringerKnuckle::Toggle(activeConfig.neroBringerKnuckle);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"Press Devil Bringer during a Red Queen attack and Nero's Devil\n"
+				"Trigger ghost throws a punch on its own while Nero keeps going,\n"
+				"like DMC5's Knuckle. First test version."
+			);
 
 			{
 				static const char * airTauntUsesNames[] =
