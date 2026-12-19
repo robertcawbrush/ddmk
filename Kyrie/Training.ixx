@@ -2673,6 +2673,391 @@ namespaceEnd();
 
 
 
+// Dante Hooks
+// Shared hooks for the Dante moves below, so several of them can use the same
+// game function or vtable slot:
+// - dmc4.exe+4CBC50, every attack start (eax actor, ecx move). Start
+//   callbacks get (actor, move) in order and return the move to start.
+// - Dante vtable slot 0x390 (dmc4.exe+4F1E70), the per-frame melee attack
+//   update (switch on the move at actor+1A74). Pre callbacks run before it,
+//   post callbacks after.
+// - Dante vtable slot 0x394 (dmc4.exe+4F2370), the same for gun moves
+//   (0x3C-0x5A).
+// - Dante vtable slot 0x35C (dmc4.exe+4DB020), runs every frame whatever
+//   Dante is doing.
+// Each hook is in place while at least one callback is registered.
+
+namespaceStart(DanteHooks);
+
+typedef uint32(__cdecl * StartCallback_t)(byte8 * actor, uint32 move);
+typedef void(__cdecl * Callback_t)(byte8 * actor);
+
+constexpr new_size_t maxCallbacks = 8;
+
+constexpr off_t startAttackOff = 0x4CBC50;
+constexpr byte8 startAttackBytes[] =
+{
+	0x53,       // push ebx
+	0x33, 0xDB, // xor ebx,ebx
+	0x57,       // push edi
+	0x8B, 0xF8, // mov edi,eax
+};
+
+constexpr off_t moveUpdateOff = 0x4F1E70;
+constexpr off_t moveUpdateSlots[] =
+{
+	0xC77AB8, // Dante vtable 0xC77728 + 0x390
+	0xC77FE0, // second Dante vtable 0xC77C50, same slot
+};
+
+constexpr off_t gunUpdateOff = 0x4F2370;
+constexpr off_t gunUpdateSlots[] =
+{
+	0xC77ABC, // Dante vtable 0xC77728 + 0x394
+	0xC77FE4, // second Dante vtable, same slot
+};
+
+constexpr off_t frameOff = 0x4DB020;
+constexpr off_t frameSlots[] =
+{
+	0xC77A84, // Dante vtable 0xC77728 + 0x35C
+	0xC77FAC, // second Dante vtable, same slot
+};
+
+struct CallbackList
+{
+	void * funcs[maxCallbacks];
+
+	new_size_t Count() const
+	{
+		new_size_t count = 0;
+		for_all(index, maxCallbacks)
+		{
+			if (funcs[index])
+			{
+				count++;
+			}
+		}
+
+		return count;
+	}
+
+	void Set(void * func, bool enable)
+	{
+		for_all(index, maxCallbacks)
+		{
+			if (funcs[index] == func)
+			{
+				if (!enable)
+				{
+					funcs[index] = 0;
+				}
+
+				return;
+			}
+		}
+
+		if (!enable)
+		{
+			return;
+		}
+
+		for_all(index, maxCallbacks)
+		{
+			if (!funcs[index])
+			{
+				funcs[index] = func;
+
+				return;
+			}
+		}
+	}
+};
+
+CallbackList startCallbacks     = {};
+CallbackList movePreCallbacks   = {};
+CallbackList movePostCallbacks  = {};
+CallbackList gunPreCallbacks    = {};
+CallbackList gunPostCallbacks   = {};
+CallbackList frameCallbacks     = {};
+
+void RunAll(const CallbackList & list, byte8 * actor)
+{
+	for_all(index, maxCallbacks)
+	{
+		auto func = reinterpret_cast<Callback_t>(list.funcs[index]);
+		if (func)
+		{
+			func(actor);
+		}
+	}
+}
+
+uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
+{
+	for_all(index, maxCallbacks)
+	{
+		auto func = reinterpret_cast<StartCallback_t>(startCallbacks.funcs[index]);
+		if (func)
+		{
+			move = func(actor, move);
+		}
+	}
+
+	return move;
+}
+
+void __fastcall MoveUpdate(byte8 * actor, void *)
+{
+	RunAll(movePreCallbacks, actor);
+
+	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + moveUpdateOff)(actor);
+
+	RunAll(movePostCallbacks, actor);
+}
+
+void __fastcall GunUpdate(byte8 * actor, void *)
+{
+	RunAll(gunPreCallbacks, actor);
+
+	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + gunUpdateOff)(actor);
+
+	RunAll(gunPostCallbacks, actor);
+}
+
+void __fastcall Frame(byte8 * actor, void *)
+{
+	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + frameOff)(actor);
+
+	RunAll(frameCallbacks, actor);
+}
+
+bool Matches(byte8 * addr, const byte8 * bytes, new_size_t size)
+{
+	for_all(index, size)
+	{
+		if (addr[index] != bytes[index])
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+struct SlotHook
+{
+	const off_t * slots;
+	new_size_t    count;
+	off_t         funcOff;
+	void *        hook;
+	bool          ok[2];
+	bool          run;
+	bool          installed;
+
+	void Update(bool enable)
+	{
+		if (!run)
+		{
+			run = true;
+
+			for_all(index, count)
+			{
+				auto addr = (appBaseAddr + slots[index]);
+
+				// Other exe builds have other addresses: leave them alone.
+				ok[index] = (*reinterpret_cast<byte8 **>(addr) == (appBaseAddr + funcOff));
+				if (!ok[index])
+				{
+					Log("DanteHooks: slot %X does not hold %X, not patched.", slots[index], funcOff);
+				}
+				else
+				{
+					backupHelper.Save(addr, 4);
+				}
+			}
+		}
+
+		if (enable == installed)
+		{
+			return;
+		}
+
+		installed = enable;
+
+		for_all(index, count)
+		{
+			if (!ok[index])
+			{
+				continue;
+			}
+
+			auto addr = (appBaseAddr + slots[index]);
+
+			if (enable)
+			{
+				Write<void *>(addr, hook);
+			}
+			else
+			{
+				backupHelper.Restore(addr);
+			}
+		}
+	}
+};
+
+SlotHook moveHook  = { moveUpdateSlots, countof(moveUpdateSlots), moveUpdateOff, MoveUpdate };
+SlotHook gunHook   = { gunUpdateSlots , countof(gunUpdateSlots) , gunUpdateOff , GunUpdate  };
+SlotHook frameHook = { frameSlots     , countof(frameSlots)     , frameOff     , Frame      };
+
+bool     startRun       = false;
+bool     startOk        = false;
+bool     startInstalled = false;
+byte8 *  startFunc      = 0;
+
+void UpdateStart(bool enable)
+{
+	auto startAddr = (appBaseAddr + startAttackOff);
+
+	if (!startRun)
+	{
+		startRun = true;
+
+		startOk = Matches(startAddr, startAttackBytes, sizeof(startAttackBytes));
+		if (!startOk)
+		{
+			Log("DanteHooks: unexpected bytes at %X, not patched.", startAttackOff);
+		}
+		else
+		{
+			backupHelper.Save(startAddr, sizeof(startAttackBytes));
+
+			// Jumped to from dmc4.exe+4CBC50: lets OnStartAttack swap the
+			// move in ecx, then runs the replaced bytes and jumps back.
+			constexpr byte8 sect0[] =
+			{
+				0x60,                         // pushad
+				0x51,                         // push ecx
+				0x50,                         // push eax
+				0xE8, 0x00, 0x00, 0x00, 0x00, // call OnStartAttack
+				0x83, 0xC4, 0x08,             // add esp,08
+				0x89, 0x44, 0x24, 0x18,       // mov [esp+18],eax (pushad ecx)
+				0x61,                         // popad
+				0x53,                         // push ebx
+				0x33, 0xDB,                   // xor ebx,ebx
+				0x57,                         // push edi
+				0x8B, 0xF8,                   // mov edi,eax
+				0xE9, 0x00, 0x00, 0x00, 0x00, // jmp dmc4.exe+4CBC56
+			};
+
+			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+			CopyMemory(func.sect0, sect0, sizeof(sect0));
+			WriteCall((func.sect0 + 3), OnStartAttack);
+			WriteJump((func.sect0 + 0x16), (startAddr + sizeof(startAttackBytes)));
+
+			startFunc = func.addr;
+		}
+	}
+
+	if
+	(
+		!startOk ||
+		(enable == startInstalled)
+	)
+	{
+		return;
+	}
+
+	startInstalled = enable;
+
+	if (enable)
+	{
+		WriteJump(startAddr, startFunc, (sizeof(startAttackBytes) - 5));
+	}
+	else
+	{
+		backupHelper.Restore(startAddr);
+	}
+}
+
+void Refresh()
+{
+	UpdateStart(startCallbacks.Count() > 0);
+	moveHook.Update((movePreCallbacks.Count() + movePostCallbacks.Count()) > 0);
+	gunHook.Update((gunPreCallbacks.Count() + gunPostCallbacks.Count()) > 0);
+	frameHook.Update(frameCallbacks.Count() > 0);
+}
+
+void SetStart(StartCallback_t func, bool enable)
+{
+	startCallbacks.Set(reinterpret_cast<void *>(func), enable);
+	Refresh();
+}
+
+void SetMoveUpdate(Callback_t pre, Callback_t post, bool enable)
+{
+	if (pre)
+	{
+		movePreCallbacks.Set(reinterpret_cast<void *>(pre), enable);
+	}
+	if (post)
+	{
+		movePostCallbacks.Set(reinterpret_cast<void *>(post), enable);
+	}
+	Refresh();
+}
+
+void SetGunUpdate(Callback_t pre, Callback_t post, bool enable)
+{
+	if (pre)
+	{
+		gunPreCallbacks.Set(reinterpret_cast<void *>(pre), enable);
+	}
+	if (post)
+	{
+		gunPostCallbacks.Set(reinterpret_cast<void *>(post), enable);
+	}
+	Refresh();
+}
+
+void SetFrame(Callback_t func, bool enable)
+{
+	frameCallbacks.Set(reinterpret_cast<void *>(func), enable);
+	Refresh();
+}
+
+// cdecl (actor, move) -> dmc4.exe+4CBC50 (eax actor, ecx move, push -1).
+typedef void(__cdecl * StartAttack_t)(byte8 * actor, uint32 move);
+
+StartAttack_t GetStartAttack()
+{
+	static StartAttack_t func = 0;
+
+	if (!func)
+	{
+		constexpr byte8 sect0[] =
+		{
+			0x8B, 0x44, 0x24, 0x04,       // mov eax,[esp+04]
+			0x8B, 0x4C, 0x24, 0x08,       // mov ecx,[esp+08]
+			0x6A, 0xFF,                   // push -01
+			0xE8, 0x00, 0x00, 0x00, 0x00, // call dmc4.exe+4CBC50
+			0xC3,                         // ret
+		};
+
+		auto created = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+		CopyMemory(created.sect0, sect0, sizeof(sect0));
+		WriteCall((created.sect0 + 0xA), (appBaseAddr + startAttackOff));
+
+		func = reinterpret_cast<StartAttack_t>(created.addr);
+	}
+
+	return func;
+}
+
+namespaceEnd();
+
+
+
 // Air Flurry Kick
 // Gilgamesh's flurry kick (move 0x1E, Combo B1, "GM_HYAKURETSU" in
 // dmc4_hook's ATCK_ID list, MIT, github.com/muhopensores/dmc4_hook,
@@ -2730,7 +3115,6 @@ constexpr float  floatSpeed     = 0.2f; // units per update, a slow sink
 constexpr uint32 fallState      = 0xB;
 constexpr new_size_t actorCount = 8;
 
-constexpr off_t startAttackOff = 0x4CBC50;
 constexpr off_t setStateOff    = 0x4CAD60;
 constexpr off_t setStateSlots[] =
 {
@@ -2757,20 +3141,6 @@ constexpr off_t checkCondSlots[] =
 constexpr uint32 fullHouseCond   = 8;
 // The flurry may start this much lower than Full House.
 constexpr float  flurryHeightMul = 0.5f;
-constexpr off_t moveUpdateOff  = 0x4F1E70;
-constexpr off_t moveUpdateSlots[] =
-{
-	0xC77AB8, // Dante vtable 0xC77728 + 0x390
-	0xC77FE0, // second Dante vtable, same slot
-};
-
-constexpr byte8 startAttackBytes[] =
-{
-	0x53,       // push ebx
-	0x33, 0xDB, // xor ebx,ebx
-	0x57,       // push edi
-	0x8B, 0xF8, // mov edi,eax
-};
 
 constexpr uint32 shockingMove   = 0x25;
 // Punch steps: wait this long before a press counts, and start an automatic
@@ -2834,8 +3204,7 @@ bool enabled = false;
 bool flurryWithoutLockOn = false;
 uint32 airMoveIndex = 0;
 
-typedef void(__cdecl * StartAttack_t)(byte8 * actor, uint32 move);
-StartAttack_t StartAttack = 0;
+DanteHooks::StartAttack_t StartAttack = 0;
 
 template <typename T>
 T & Field(byte8 * addr, off_t off)
@@ -3191,7 +3560,8 @@ void Update(byte8 * actor)
 	StartAttack(actor, next);
 }
 
-void __fastcall MoveUpdate(byte8 * actor, void *)
+// Before Dante's attack update (DanteHooks).
+void __cdecl PreUpdate(byte8 * actor)
 {
 	auto data = enabled ? FindActor(actor) : 0;
 	if
@@ -3203,9 +3573,11 @@ void __fastcall MoveUpdate(byte8 * actor, void *)
 		// No charging in the air: drop the held melee bit.
 		Field<uint32>(actor, 0x1920) &= ~meleeButton;
 	}
+}
 
-	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + moveUpdateOff)(actor);
-
+// After Dante's attack update (DanteHooks).
+void __cdecl PostUpdate(byte8 * actor)
+{
 	if (enabled)
 	{
 		Update(actor);
@@ -3306,83 +3678,10 @@ export void Toggle(bool enable)
 	LogFunction(enable);
 
 	static bool run = false;
-	static bool startOk = false;
-	static bool slotOk[countof(moveUpdateSlots)] = {};
-	static byte8 * startFunc = 0;
-
-	auto startAddr = (appBaseAddr + startAttackOff);
 
 	if (!run)
 	{
-		{
-			// cdecl (actor, move) -> dmc4.exe+4CBC50 (eax actor, ecx move,
-			// push -1).
-			constexpr byte8 sect0[] =
-			{
-				0x8B, 0x44, 0x24, 0x04,       // mov eax,[esp+04]
-				0x8B, 0x4C, 0x24, 0x08,       // mov ecx,[esp+08]
-				0x6A, 0xFF,                   // push -01
-				0xE8, 0x00, 0x00, 0x00, 0x00, // call dmc4.exe+4CBC50
-				0xC3,                         // ret
-			};
-
-			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
-			CopyMemory(func.sect0, sect0, sizeof(sect0));
-			WriteCall((func.sect0 + 0xA), startAddr);
-
-			StartAttack = reinterpret_cast<StartAttack_t>(func.addr);
-		}
-
-		startOk = Matches(startAddr, startAttackBytes, sizeof(startAttackBytes));
-		if (!startOk)
-		{
-			Log("%s: unexpected bytes at %X, not patched.", FUNC_NAME, startAttackOff);
-		}
-		else
-		{
-			backupHelper.Save(startAddr, sizeof(startAttackBytes));
-
-			// Jumped to from dmc4.exe+4CBC50: lets OnStartAttack swap the
-			// move in ecx, then runs the replaced bytes and jumps back.
-			constexpr byte8 sect0[] =
-			{
-				0x60,                         // pushad
-				0x51,                         // push ecx
-				0x50,                         // push eax
-				0xE8, 0x00, 0x00, 0x00, 0x00, // call OnStartAttack
-				0x83, 0xC4, 0x08,             // add esp,08
-				0x89, 0x44, 0x24, 0x18,       // mov [esp+18],eax (pushad ecx)
-				0x61,                         // popad
-				0x53,                         // push ebx
-				0x33, 0xDB,                   // xor ebx,ebx
-				0x57,                         // push edi
-				0x8B, 0xF8,                   // mov edi,eax
-				0xE9, 0x00, 0x00, 0x00, 0x00, // jmp dmc4.exe+4CBC56
-			};
-
-			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
-			CopyMemory(func.sect0, sect0, sizeof(sect0));
-			WriteCall((func.sect0 + 3), OnStartAttack);
-			WriteJump((func.sect0 + 0x16), (startAddr + sizeof(startAttackBytes)));
-
-			startFunc = func.addr;
-		}
-
-		for_all(index, countof(moveUpdateSlots))
-		{
-			auto addr = (appBaseAddr + moveUpdateSlots[index]);
-
-			// Other exe builds have other addresses: leave them alone.
-			slotOk[index] = (*reinterpret_cast<byte8 **>(addr) == (appBaseAddr + moveUpdateOff));
-			if (!slotOk[index])
-			{
-				Log("%s: slot %X does not hold %X, not patched.", FUNC_NAME, moveUpdateSlots[index], moveUpdateOff);
-			}
-			else
-			{
-				backupHelper.Save(addr, 4);
-			}
-		}
+		StartAttack = DanteHooks::GetStartAttack();
 	}
 
 	static bool condSlotOk[countof(checkCondSlots)] = {};
@@ -3524,36 +3823,8 @@ export void Toggle(bool enable)
 		}
 	}
 
-	if (startOk)
-	{
-		if (enable)
-		{
-			WriteJump(startAddr, startFunc, (sizeof(startAttackBytes) - 5));
-		}
-		else
-		{
-			backupHelper.Restore(startAddr);
-		}
-	}
-
-	for_all(index, countof(moveUpdateSlots))
-	{
-		if (!slotOk[index])
-		{
-			continue;
-		}
-
-		auto addr = (appBaseAddr + moveUpdateSlots[index]);
-
-		if (enable)
-		{
-			Write<void *>(addr, MoveUpdate);
-		}
-		else
-		{
-			backupHelper.Restore(addr);
-		}
-	}
+	DanteHooks::SetStart(OnStartAttack, enable);
+	DanteHooks::SetMoveUpdate(PreUpdate, PostUpdate, enable);
 }
 
 export void SetWithoutLockOn(bool enable)
@@ -3570,6 +3841,850 @@ export void SetMove(uint32 index)
 	{
 		actors[actorIndex].active = false;
 	}
+}
+
+namespaceEnd();
+
+
+
+// Royalguard Cancel For Pandora
+// Pandora's Gunslinger moves are long: Argument (move 0x58, plain Style) and
+// Omen (move 0x5A, lock-on + forward + Style; attack table entries 93 and
+// 92, weapon 8). With this on, switching to Royalguard and holding Style
+// during either one starts the guard, as Royalguard cancels do in DMC5.
+//
+// Gun moves 0x3C-0x5A update through Dante vtable slot 0x394
+// (dmc4.exe+4F2370); Argument is dmc4.exe+50A5E0, Omen dmc4.exe+50BE20.
+// Dante's own guard start is in dmc4.exe+4D75B0: style 3 (actor+1A84), Style
+// held (actor+1920 & 0x200), dmc4.exe+4E0230 (guard window actor+3924 == 2)
+// then SetState 0x2D on the ground, or 0x31 in the air when move 0x62 (air
+// Release) is unlocked. The window check is the part skipped here.
+
+namespaceStart(RoyalguardCancel);
+
+constexpr uint32 styleButton     = 0x200;
+constexpr uint32 royalguardStyle = 3;
+constexpr uint32 guardState      = 0x2D;
+constexpr uint32 airGuardState   = 0x31;
+constexpr uint32 airReleaseMove  = 0x62;
+constexpr uint32 cancelMoves[]   =
+{
+	0x58, // Argument
+	0x5A, // Omen
+};
+
+bool enabled = false;
+
+template <typename T>
+T & Field(byte8 * addr, off_t off)
+{
+	return *reinterpret_cast<T *>(addr + off);
+}
+
+void __cdecl PostGunUpdate(byte8 * actor)
+{
+	if
+	(
+		!enabled ||
+		(Field<uint32>(actor, 0x19AC) != CHARACTER::DANTE)
+	)
+	{
+		return;
+	}
+
+	auto move = Field<uint32>(actor, 0x1A74);
+
+	bool match = false;
+	for_all(index, countof(cancelMoves))
+	{
+		if (move == cancelMoves[index])
+		{
+			match = true;
+		}
+	}
+
+	if
+	(
+		!match ||
+		(Field<uint32>(actor, 0x17518) != royalguardStyle) ||
+		!(Field<uint32>(actor, 0x1920) & styleButton)
+	)
+	{
+		return;
+	}
+
+	auto vtable = Field<byte8 *>(actor, 0);
+	auto SetState = *reinterpret_cast<void(__thiscall **)(byte8 *, uint32)>(vtable + 0x234);
+
+	if (Field<uint32>(actor, 0x1A64) & 2)
+	{
+		auto IsMoveUnlocked = *reinterpret_cast<bool(__thiscall **)(byte8 *, uint32)>(vtable + 0x1CC);
+		if (!IsMoveUnlocked(actor, airReleaseMove))
+		{
+			return;
+		}
+
+		Log("RoyalguardCancel: move %X -> air guard", move);
+		SetState(actor, airGuardState);
+
+		return;
+	}
+
+	Log("RoyalguardCancel: move %X -> guard", move);
+	SetState(actor, guardState);
+}
+
+export void Toggle(bool enable)
+{
+	LogFunction(enable);
+
+	enabled = enable;
+
+	DanteHooks::SetGunUpdate(0, PostGunUpdate, enable);
+}
+
+namespaceEnd();
+
+
+
+// Kick Launcher
+// In Devil Trigger, Gilgamesh's Kick 13 (move 0x21, lock-on + forward +
+// melee) plays a longer motion (0x30F instead of 0x30E) whose last kicks
+// launch the enemy and take Dante up with it. Kick 13's handler
+// (dmc4.exe+4FC900) picks that motion in part 0 when actor+174A8 (Devil
+// Trigger) is set; part 1 then waits for motion frame 137 and goes airborne.
+//
+// With this on, Gilgamesh's Swordmaster lock-on + back + Style in the air
+// starts Kick 13 instead of Shocking (move 0x25, attack table entry 36, the
+// plain air Style move; lock-on + back is command 8, bit 8 of actor+27A4),
+// with the Devil Trigger motion, and jumps the motion to the last kicks.
+// Kick 13 is a ground move, so until it launches (part 2) Dante is held in
+// the air as with the Gilgamesh Air Move: actor+1A60 bit 1 (floor pull) is
+// cleared and his height kept with a slow sink.
+
+namespaceStart(KickLauncher);
+
+constexpr uint32 shockingMove   = 0x25;
+constexpr uint32 kickMove       = 0x21;
+constexpr uint32 lockOnButton   = 0x10;
+constexpr uint32 backCommand    = 8;
+constexpr float  floatSpeed     = 0.2f;
+constexpr uint32 gilgameshId    = 5;
+constexpr uint32 attackBank     = 12;
+constexpr new_size_t actorCount = 8;
+
+struct ActorData
+{
+	byte8 * actor;
+	bool    active;
+	bool    skipped;
+	bool    restoreDevil;
+	uint32  savedDevil;
+	uint32  frames;
+	float   holdY;
+};
+
+ActorData actors[actorCount] = {};
+bool  enabled    = false;
+float startFrame = 105.0f;
+
+template <typename T>
+T & Field(byte8 * addr, off_t off)
+{
+	return *reinterpret_cast<T *>(addr + off);
+}
+
+ActorData * FindActor(byte8 * actor)
+{
+	for_all(index, actorCount)
+	{
+		if (actors[index].actor == actor)
+		{
+			return &actors[index];
+		}
+	}
+
+	return 0;
+}
+
+uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
+{
+	auto data = FindActor(actor);
+	if (data)
+	{
+		data->active = false;
+	}
+
+	if
+	(
+		!enabled ||
+		(move != shockingMove) ||
+		(Field<uint32>(actor, 0x19AC) != CHARACTER::DANTE) ||
+		(Field<uint32>(actor, 0x23A4) != gilgameshId) ||
+		!(Field<uint32>(actor, 0x1920) & lockOnButton) ||
+		!(reinterpret_cast<uint32 *>(actor + 0x27A4)[0] & (1u << backCommand))
+	)
+	{
+		return move;
+	}
+
+	if (!data)
+	{
+		data = FindActor(0);
+		if (!data)
+		{
+			return move;
+		}
+	}
+
+	*data = {};
+	data->actor  = actor;
+	data->active = true;
+	data->holdY  = Field<float>(actor, 0x44);
+
+	Log("KickLauncher: start");
+
+	return kickMove;
+}
+
+bool Running(byte8 * actor, ActorData *& data)
+{
+	data = enabled ? FindActor(actor) : 0;
+
+	if
+	(
+		!data ||
+		!data->active
+	)
+	{
+		return false;
+	}
+
+	if
+	(
+		(Field<uint32>(actor, 0x1A14) != attackBank) ||
+		(Field<uint32>(actor, 0x1A74) != kickMove)
+	)
+	{
+		data->active = false;
+
+		return false;
+	}
+
+	return true;
+}
+
+void __cdecl PreUpdate(byte8 * actor)
+{
+	ActorData * data = 0;
+	if (!Running(actor, data))
+	{
+		return;
+	}
+
+	// Part 0 picks the motion: make it pick the Devil Trigger one.
+	if (Field<uint32>(actor, 0x1A18) == 0)
+	{
+		data->savedDevil   = Field<uint32>(actor, 0x174A8);
+		data->restoreDevil = true;
+
+		Field<uint32>(actor, 0x174A8) = 1;
+	}
+}
+
+void __cdecl PostUpdate(byte8 * actor)
+{
+	auto data = enabled ? FindActor(actor) : 0;
+	if
+	(
+		data &&
+		data->restoreDevil
+	)
+	{
+		Field<uint32>(actor, 0x174A8) = data->savedDevil;
+		data->restoreDevil = false;
+	}
+
+	if (!Running(actor, data))
+	{
+		return;
+	}
+
+	data->frames++;
+
+	// Hang in the air until the kicks launch (part 1 ends at frame 137).
+	if (Field<uint32>(actor, 0x1A18) <= 1)
+	{
+		data->holdY -= floatSpeed;
+
+		Field<uint32>(actor, 0x1A60) &= ~1u;
+		Field<float >(actor, 0x44  ) = data->holdY;
+		Field<float >(actor, 0x11F4) = 0.0f;
+	}
+
+	if
+	(
+		data->skipped ||
+		(data->frames < 2) ||
+		(Field<uint32>(actor, 0x1A18) != 1)
+	)
+	{
+		return;
+	}
+
+	// The old motion blends out over the first frames; once the new one is
+	// playing, move it to the last kicks.
+	auto motion = Field<byte8 *>(actor, 0x301C);
+	if (!motion)
+	{
+		return;
+	}
+
+	auto & motionFrame = Field<float>(motion, 0x4C);
+	if (motionFrame < startFrame)
+	{
+		Log("KickLauncher: frame %g -> %g", motionFrame, startFrame);
+		motionFrame = startFrame;
+	}
+
+	data->skipped = true;
+}
+
+export void Toggle(bool enable)
+{
+	LogFunction(enable);
+
+	enabled = enable;
+
+	if (!enable)
+	{
+		for_all(index, actorCount)
+		{
+			actors[index] = {};
+		}
+	}
+
+	DanteHooks::SetStart(OnStartAttack, enable);
+	DanteHooks::SetMoveUpdate(PreUpdate, PostUpdate, enable);
+}
+
+export void SetStartFrame(float frame)
+{
+	startFrame = frame;
+}
+
+namespaceEnd();
+
+
+
+// Air Stinger
+// Rebellion's Stinger (move 9, or 8 before the level 2 upgrade) in the air
+// with lock-on + forward + melee, as Vergil can, but shorter.
+//
+// Rebellion's air melee is Helm Breaker (move 7, attack table entry 10), and
+// the Stingers (entries 1 and 2) are ground only, so in the air lock-on +
+// forward + melee starts Helm Breaker. When the recognizer has command 3
+// (lock-on + forward + melee, bit 3 of actor+27A4, as dmc4.exe+53BB50 tests)
+// that start is swapped for the Stinger. Stinger is a ground move, so as with
+// the Gilgamesh Air Move: actor+1A60 bit 1 is cleared (floor pull), height is
+// held with a slow sink, and once its melee cancel window opens (the ground
+// recovery) Dante drops into the normal fall. Only part of the Stinger's
+// horizontal movement is kept, so it goes less far than on the ground.
+
+namespaceStart(AirStinger);
+
+constexpr uint32 helmBreakerMove = 7;
+constexpr uint32 stingerMove1    = 8;
+constexpr uint32 stingerMove2    = 9;
+constexpr uint32 rebellionId     = 4;
+constexpr uint32 lockOnButton    = 0x10;
+constexpr uint32 jumpButton      = 4;
+constexpr uint32 forwardCommand  = 3;
+constexpr uint32 attackBank      = 12;
+constexpr uint32 fallState       = 0xB;
+constexpr uint32 maxFrames       = 90;
+constexpr float  floatSpeed      = 0.2f;
+constexpr new_size_t actorCount  = 8;
+
+constexpr float distanceShares[] =
+{
+	0.35f, // Short
+	0.5f,  // Medium
+	0.7f,  // Long
+};
+
+struct ActorData
+{
+	byte8 * actor;
+	bool    active;
+	bool    usedInAir;
+	uint32  frames;
+	float   holdY;
+	float   lastX;
+	float   lastZ;
+};
+
+ActorData actors[actorCount] = {};
+bool   enabled       = false;
+uint32 distanceIndex = 1;
+
+template <typename T>
+T & Field(byte8 * addr, off_t off)
+{
+	return *reinterpret_cast<T *>(addr + off);
+}
+
+ActorData * FindActor(byte8 * actor)
+{
+	for_all(index, actorCount)
+	{
+		if (actors[index].actor == actor)
+		{
+			return &actors[index];
+		}
+	}
+
+	return 0;
+}
+
+bool HasCommand(byte8 * actor, uint32 command)
+{
+	auto bits = reinterpret_cast<uint32 *>(actor + 0x27A4);
+
+	return (bits[command >> 5] & (1u << (command & 0x1F)));
+}
+
+bool InAir(byte8 * actor)
+{
+	auto flags = Field<uint32>(actor, 0x1A64);
+
+	return
+	(
+		(flags & 2) &&
+		!(flags & 1)
+	);
+}
+
+void Fall(byte8 * actor, ActorData & data)
+{
+	data.active = false;
+	Field<float>(actor, 0x11F4) = 0.0f;
+
+	auto vtable = Field<byte8 *>(actor, 0);
+	auto SetState = *reinterpret_cast<void(__thiscall **)(byte8 *, uint32)>(vtable + 0x234);
+	SetState(actor, fallState);
+}
+
+uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
+{
+	auto data = FindActor(actor);
+	if (data)
+	{
+		data->active = false;
+	}
+
+	if
+	(
+		!enabled ||
+		(move != helmBreakerMove) ||
+		(Field<uint32>(actor, 0x19AC) != CHARACTER::DANTE) ||
+		(Field<uint32>(actor, 0x23A4) != rebellionId) ||
+		!(Field<uint32>(actor, 0x1920) & lockOnButton) ||
+		!HasCommand(actor, forwardCommand) ||
+		!InAir(actor)
+	)
+	{
+		return move;
+	}
+
+	if (!data)
+	{
+		data = FindActor(0);
+		if (!data)
+		{
+			return move;
+		}
+
+		*data = {};
+		data->actor = actor;
+	}
+
+	if (data->usedInAir)
+	{
+		return move;
+	}
+
+	auto vtable = Field<byte8 *>(actor, 0);
+	auto IsMoveUnlocked = *reinterpret_cast<bool(__thiscall **)(byte8 *, uint32)>(vtable + 0x1CC);
+	auto stinger = IsMoveUnlocked(actor, stingerMove2) ? stingerMove2 : stingerMove1;
+
+	data->active    = true;
+	data->usedInAir = true;
+	data->frames    = 0;
+	data->holdY     = Field<float>(actor, 0x44);
+	data->lastX     = Field<float>(actor, 0x40);
+	data->lastZ     = Field<float>(actor, 0x48);
+
+	Log("AirStinger: start %X", stinger);
+
+	return stinger;
+}
+
+void __cdecl PostUpdate(byte8 * actor)
+{
+	auto data = enabled ? FindActor(actor) : 0;
+	if
+	(
+		!data ||
+		!data->active
+	)
+	{
+		return;
+	}
+
+	auto move = Field<uint32>(actor, 0x1A74);
+	if
+	(
+		(Field<uint32>(actor, 0x1A14) != attackBank) ||
+		(
+			(move != stingerMove1) &&
+			(move != stingerMove2)
+		)
+	)
+	{
+		data->active = false;
+
+		return;
+	}
+
+	data->frames++;
+
+	// The ground recovery starts when the melee cancel window opens.
+	if
+	(
+		(Field<uint32>(actor, (0x3874 + (3 * 0x2C))) == 2) ||
+		(data->frames >= maxFrames)
+	)
+	{
+		Log("AirStinger: fall after %u frames", data->frames);
+		Fall(actor, *data);
+
+		return;
+	}
+
+	// Keep only part of the horizontal movement.
+	{
+		auto share = distanceShares[(distanceIndex < countof(distanceShares)) ? distanceIndex : 1];
+		auto & x = Field<float>(actor, 0x40);
+		auto & z = Field<float>(actor, 0x48);
+		x = (data->lastX + ((x - data->lastX) * share));
+		z = (data->lastZ + ((z - data->lastZ) * share));
+		data->lastX = x;
+		data->lastZ = z;
+	}
+
+	// Stay in the air, sinking slowly.
+	data->holdY -= floatSpeed;
+
+	Field<uint32>(actor, 0x1A60) &= ~1u;
+	Field<float >(actor, 0x44  ) = data->holdY;
+	Field<float >(actor, 0x11F4) = 0.0f;
+}
+
+// Every frame: landing or a jump (enemy step, air hike) gives the air Stinger
+// back.
+void __cdecl Frame(byte8 * actor)
+{
+	auto data = enabled ? FindActor(actor) : 0;
+	if (!data)
+	{
+		return;
+	}
+
+	if
+	(
+		(Field<uint32>(actor, 0x1A64) & 1) ||
+		(Field<uint32>(actor, 0x1924) & jumpButton)
+	)
+	{
+		data->usedInAir = false;
+	}
+}
+
+export void Toggle(bool enable)
+{
+	LogFunction(enable);
+
+	enabled = enable;
+
+	if (!enable)
+	{
+		for_all(index, actorCount)
+		{
+			actors[index] = {};
+		}
+	}
+
+	DanteHooks::SetStart(OnStartAttack, enable);
+	DanteHooks::SetMoveUpdate(0, PostUpdate, enable);
+	DanteHooks::SetFrame(Frame, enable);
+}
+
+// 0 Short, 1 Medium, 2 Long.
+export void SetDistance(uint32 index)
+{
+	distanceIndex = index;
+}
+
+namespaceEnd();
+
+
+
+namespaceStart(GilgameshTrail);
+
+// Sky Star (state 0x25, dmc4.exe+4EDFA0) part 0 spawns its trail effects from
+// dmc4.exe+4EE0D8 to dmc4.exe+4EE9D2, then plays its sound. Spawn() runs that
+// block in a copy of Sky Star's stack frame and returns at 4EE9D2, before the
+// sound.
+constexpr off_t effectsStartOff = 0x4EE0D8;
+constexpr off_t effectsEndOff   = 0x4EE9D2;
+constexpr byte8 effectsStartBytes[] =
+{
+	0x0F, 0x57, 0xC0, // xorps xmm0,xmm0
+};
+constexpr byte8 effectsEndBytes[] =
+{
+	0x8B, 0x86, 0x40, 0x23, 0x00, 0x00, // mov eax,[esi+2340]
+	0x8B, 0x0D,                         // mov ecx,[dmc4.exe+F25390]
+};
+constexpr new_size_t effectsEndSize = 12;
+
+constexpr uint32 gilgameshId = 5;
+constexpr uint32 attackBank  = 12;
+constexpr uint32 cooldown    = 10;
+constexpr new_size_t actorCount = 8;
+
+struct ActorData
+{
+	byte8 * actor;
+	bool    pending;
+	uint32  frames;
+};
+
+ActorData actors[actorCount] = {};
+bool  enabled   = false;
+bool  run       = false;
+bool  ok        = false;
+bool  installed = false;
+byte8 spawning  = 0;
+void(__cdecl * Spawn)(byte8 * actor) = 0;
+
+template <typename T>
+T & Field(byte8 * addr, off_t off)
+{
+	return *reinterpret_cast<T *>(addr + off);
+}
+
+ActorData * FindActor(byte8 * actor)
+{
+	for_all(index, actorCount)
+	{
+		if (actors[index].actor == actor)
+		{
+			return &actors[index];
+		}
+	}
+
+	return 0;
+}
+
+bool InAir(byte8 * actor)
+{
+	auto flags = Field<uint32>(actor, 0x1A64);
+
+	return
+	(
+		(flags & 2) &&
+		!(flags & 1)
+	);
+}
+
+void Install(bool enable)
+{
+	auto endAddr = (appBaseAddr + effectsEndOff);
+
+	if (!run)
+	{
+		run = true;
+
+		ok =
+		(
+			DanteHooks::Matches((appBaseAddr + effectsStartOff), effectsStartBytes, sizeof(effectsStartBytes)) &&
+			DanteHooks::Matches(endAddr, effectsEndBytes, sizeof(effectsEndBytes))
+		);
+		if (!ok)
+		{
+			Log("GilgameshTrail: unexpected bytes, not patched.");
+
+			return;
+		}
+
+		backupHelper.Save(endAddr, effectsEndSize);
+
+		auto flagAddr = reinterpret_cast<uint32>(&spawning);
+
+		// Jumped to from dmc4.exe+4EE9D2. Sky Star goes on as before; a
+		// Spawn() call leaves Sky Star's frame and returns to its caller.
+		{
+			constexpr byte8 sect0[] =
+			{
+				0x80, 0x3D, 0x00, 0x00, 0x00, 0x00, 0x00, // cmp byte ptr [spawning],00
+				0x75, 0x11,                               // jne exit
+				0x90, 0x90, 0x90, 0x90, 0x90, 0x90,       // replaced bytes (12)
+				0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+				0xE9, 0x00, 0x00, 0x00, 0x00,             // jmp dmc4.exe+4EE9DE
+				// exit:
+				0xC6, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, // mov byte ptr [spawning],00
+				0x5F,                                     // pop edi
+				0x5E,                                     // pop esi
+				0x5B,                                     // pop ebx
+				0x8B, 0xE5,                               // mov esp,ebp
+				0x5D,                                     // pop ebp
+				0xC3,                                     // ret
+			};
+
+			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+			CopyMemory(func.sect0, sect0, sizeof(sect0));
+			*reinterpret_cast<uint32 *>(func.sect0 + 2) = flagAddr;
+			CopyMemory((func.sect0 + 9), endAddr, effectsEndSize);
+			WriteJump((func.sect0 + 0x15), (endAddr + effectsEndSize));
+			*reinterpret_cast<uint32 *>(func.sect0 + 0x1C) = flagAddr;
+
+			WriteJump(endAddr, func.addr, (effectsEndSize - 5));
+		}
+
+		// cdecl (actor): builds Sky Star's frame and runs its effect block.
+		{
+			constexpr byte8 sect0[] =
+			{
+				0x55,                                     // push ebp
+				0x8B, 0xEC,                               // mov ebp,esp
+				0x83, 0xE4, 0xF0,                         // and esp,-10
+				0x83, 0xEC, 0x74,                         // sub esp,74
+				0x53,                                     // push ebx
+				0x56,                                     // push esi
+				0x57,                                     // push edi
+				0x8B, 0x75, 0x08,                         // mov esi,[ebp+08]
+				0x33, 0xDB,                               // xor ebx,ebx
+				0xC6, 0x05, 0x00, 0x00, 0x00, 0x00, 0x01, // mov byte ptr [spawning],01
+				0xE9, 0x00, 0x00, 0x00, 0x00,             // jmp dmc4.exe+4EE0D8
+			};
+
+			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+			CopyMemory(func.sect0, sect0, sizeof(sect0));
+			*reinterpret_cast<uint32 *>(func.sect0 + 0x13) = flagAddr;
+			WriteJump((func.sect0 + 0x18), (appBaseAddr + effectsStartOff));
+
+			Spawn = reinterpret_cast<void(__cdecl *)(byte8 *)>(func.addr);
+		}
+
+		installed = true;
+	}
+
+	// The hook only acts during Spawn(), so it stays in once written.
+	(void)enable;
+}
+
+uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
+{
+	if
+	(
+		enabled &&
+		(Field<uint32>(actor, 0x19AC) == CHARACTER::DANTE) &&
+		(Field<uint32>(actor, 0x23A4) == gilgameshId) &&
+		InAir(actor)
+	)
+	{
+		auto data = FindActor(actor);
+		if (!data)
+		{
+			data = FindActor(0);
+			if (data)
+			{
+				*data = {};
+				data->actor  = actor;
+				data->frames = cooldown;
+			}
+		}
+
+		if (data)
+		{
+			data->pending = true;
+		}
+	}
+
+	return move;
+}
+
+void __cdecl PostUpdate(byte8 * actor)
+{
+	auto data = enabled ? FindActor(actor) : 0;
+	if (!data)
+	{
+		return;
+	}
+
+	if (data->frames < cooldown)
+	{
+		data->frames++;
+	}
+
+	if (!data->pending)
+	{
+		return;
+	}
+
+	data->pending = false;
+
+	if
+	(
+		!ok ||
+		!Spawn ||
+		(data->frames < cooldown) ||
+		(Field<uint32>(actor, 0x1A14) != attackBank) ||
+		(Field<uint32>(actor, 0x23A4) != gilgameshId)
+	)
+	{
+		return;
+	}
+
+	data->frames = 0;
+
+	Log("GilgameshTrail: move %X", Field<uint32>(actor, 0x1A74));
+
+	Spawn(actor);
+}
+
+export void Toggle(bool enable)
+{
+	LogFunction(enable);
+
+	enabled = enable;
+
+	if (!enable)
+	{
+		for_all(index, actorCount)
+		{
+			actors[index] = {};
+		}
+	}
+	else
+	{
+		Install(true);
+	}
+
+	DanteHooks::SetStart(OnStartAttack, enable);
+	DanteHooks::SetMoveUpdate(0, PostUpdate, enable);
 }
 
 namespaceEnd();

@@ -2314,6 +2314,24 @@ void DanteSection()
 
 			ResetConfig(airFlurry);
 			AirFlurry::Toggle(activeConfig.airFlurry);
+
+			ResetConfig(royalguardCancelPandora);
+			RoyalguardCancel::Toggle(activeConfig.royalguardCancelPandora);
+
+			ResetConfig(kickLauncherStartFrame);
+			KickLauncher::SetStartFrame(activeConfig.kickLauncherStartFrame);
+
+			ResetConfig(kickLauncher);
+			KickLauncher::Toggle(activeConfig.kickLauncher);
+
+			ResetConfig(airStingerDistance);
+			AirStinger::SetDistance(activeConfig.airStingerDistance);
+
+			ResetConfig(airStinger);
+			AirStinger::Toggle(activeConfig.airStinger);
+
+			ResetConfig(gilgameshTrail);
+			GilgameshTrail::Toggle(activeConfig.gilgameshTrail);
 		}
 		ImGui::Text("");
 
@@ -2568,6 +2586,152 @@ void DanteSection()
 					AirFlurry::SetWithoutLockOn(activeConfig.airFlurryInput == 1);
 				}
 				ImGui::PopItemWidth();
+			}
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Royalguard Cancel Pandora",
+					activeConfig.royalguardCancelPandora,
+					queuedConfig.royalguardCancelPandora
+				)
+			)
+			{
+				RoyalguardCancel::Toggle(activeConfig.royalguardCancelPandora);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"During Pandora's long Gunslinger moves, Argument (Style) and\n"
+				"Omen (lock-on + forward + Style), switch to Royalguard and hold\n"
+				"Style to cancel into a guard."
+			);
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Kick Launcher",
+					activeConfig.kickLauncher,
+					queuedConfig.kickLauncher
+				)
+			)
+			{
+				KickLauncher::Toggle(activeConfig.kickLauncher);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"With Gilgamesh in Swordmaster, lock-on + back + Style in the air\n"
+				"does the last kicks of Kick 13 in Devil Trigger, which launch the\n"
+				"enemy, in place of Shocking. Real Impact on the ground is unchanged."
+			);
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Air Stinger",
+					activeConfig.airStinger,
+					queuedConfig.airStinger
+				)
+			)
+			{
+				AirStinger::Toggle(activeConfig.airStinger);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"With Rebellion, lock-on + forward + melee in the air does a\n"
+				"Stinger, shorter than Vergil's. Once per jump; landing or a\n"
+				"jump gives it back."
+			);
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Gilgamesh Air Trail",
+					activeConfig.gilgameshTrail,
+					queuedConfig.gilgameshTrail
+				)
+			)
+			{
+				GilgameshTrail::Toggle(activeConfig.gilgameshTrail);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"Air Gilgamesh moves (Full House, Shock, Gilgamesh Air Move,\n"
+				"Kick Launcher) start with Sky Star's trail effect."
+			);
+
+			if (ImGui::TreeNode("Dante Move Tuning"))
+			{
+				ImGui::Text("");
+				ImGui::Text("Defaults are tuned. Change these at your own risk.");
+				ImGui::Text("");
+
+				static const char * airStingerDistanceNames[] =
+				{
+					"Short",
+					"Medium",
+					"Long",
+				};
+
+				ImGui::PushItemWidth(150);
+				if
+				(
+					GUI_Combo2
+					(
+						"Air Stinger Distance",
+						airStingerDistanceNames,
+						activeConfig.airStingerDistance,
+						queuedConfig.airStingerDistance
+					)
+				)
+				{
+					AirStinger::SetDistance(activeConfig.airStingerDistance);
+				}
+				ImGui::SameLine();
+				TooltipHelper
+				(
+					"(?)",
+					"How much of the ground Stinger's distance the air one keeps."
+				);
+
+				if
+				(
+					GUI_InputDefault2<float>
+					(
+						"Kick Launcher Start Frame",
+						activeConfig.kickLauncherStartFrame,
+						queuedConfig.kickLauncherStartFrame,
+						defaultConfig.kickLauncherStartFrame,
+						1.0f,
+						"%g"
+					)
+				)
+				{
+					KickLauncher::SetStartFrame(activeConfig.kickLauncherStartFrame);
+				}
+				ImGui::SameLine();
+				TooltipHelper
+				(
+					"(?)",
+					"Frame of the Devil Trigger Kick 13 motion the launcher starts\n"
+					"at. Dante goes up with the enemy at frame 137; lower shows\n"
+					"more kicks before it."
+				);
+				ImGui::PopItemWidth();
+
+				ImGui::Text("");
+				ImGui::TreePop();
 			}
 
 			ImGui::Text("");
