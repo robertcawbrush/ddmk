@@ -1427,6 +1427,7 @@ constexpr uint32 gilgameshId    = 5;
 constexpr uint32 attackBank     = 12;
 constexpr uint32 maxHoverFrames = 300;
 constexpr float  kickStartFrame = 30.0f;
+constexpr float  floatSpeed     = 0.2f; // units per update, a slow sink
 constexpr new_size_t actorCount = 8;
 
 constexpr off_t startAttackOff = 0x4CBC50;
@@ -1454,6 +1455,10 @@ constexpr byte8 startAttackBytes[] =
 struct ActorData
 {
 	byte8 * actor;
+	bool    active;
+	bool    skipped;
+	// One flurry per time in the air, like Dante's other air moves.
+	bool    usedInAir;
 	uint32  frames;
 	float   holdY;
 };
@@ -1513,7 +1518,7 @@ uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 	auto data = FindActor(actor);
 	if (data)
 	{
-		*data = {};
+		data->active = false;
 	}
 
 	// Without lock-on, air melee stays Full House (the dive kick).
@@ -1522,14 +1527,30 @@ uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 		return move;
 	}
 
-	data = FindActor(0);
 	if (!data)
 	{
+		data = FindActor(0);
+		if (!data)
+		{
+			return move;
+		}
+
+		*data = {};
+		data->actor = actor;
+	}
+
+	if (data->usedInAir)
+	{
+		LogMove("already used in this jump, Full House", actor, move);
+
 		return move;
 	}
 
-	data->actor = actor;
-	data->holdY = Field<float>(actor, 0x44);
+	data->active    = true;
+	data->skipped   = false;
+	data->usedInAir = true;
+	data->frames    = 0;
+	data->holdY     = Field<float>(actor, 0x44);
 
 	LogMove("Full House ->", actor, flurryMove);
 
@@ -1539,7 +1560,11 @@ uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 void Update(byte8 * actor)
 {
 	auto data = FindActor(actor);
-	if (!data)
+	if
+	(
+		!data ||
+		!data->active
+	)
 	{
 		return;
 	}
@@ -1573,30 +1598,41 @@ void Update(byte8 * actor)
 	)
 	{
 		LogMove("ended", actor, move);
-		*data = {};
+		data->active = false;
 
 		return;
 	}
 
-	// Skip the wind-up.
+	// Skip the wind-up. On the first update the old motion's frame is still
+	// there (the new one blends in over 3 frames), so wait until the frame
+	// drops below the kick start, then move it there.
 	if
 	(
-		(data->frames == 0) &&
+		(data->frames >= 1) &&
 		(Field<uint32>(actor, 0x1A18) == 1)
 	)
 	{
 		auto motion = Field<byte8 *>(actor, 0x301C);
-		if (motion)
+		if
+		(
+			motion &&
+			!data->skipped
+		)
 		{
 			auto & motionFrame = Field<float>(motion, 0x4C);
 			if (motionFrame < kickStartFrame)
 			{
 				Log("Air Flurry: wind-up skipped, motion frame %g -> %g, event %u", motionFrame, kickStartFrame, Field<uint8>(actor, 0x2362));
 				motionFrame = kickStartFrame;
+				data->skipped = true;
 			}
 		}
 
-		if (Field<uint8>(actor, 0x2362) < 2)
+		if
+		(
+			data->skipped &&
+			(Field<uint8>(actor, 0x2362) < 2)
+		)
 		{
 			Field<uint8>(actor, 0x2362) = 2;
 		}
@@ -1604,9 +1640,11 @@ void Update(byte8 * actor)
 
 	data->frames++;
 
-	// Hang in the air.
+	// Hang in the air, sinking slowly.
 	if (data->frames <= maxHoverFrames)
 	{
+		data->holdY -= floatSpeed;
+
 		Field<uint32>(actor, 0x1A60) &= ~1u;
 		Field<float >(actor, 0x44  ) = data->holdY;
 		Field<float >(actor, 0x11F4) = 0.0f;
@@ -1615,10 +1653,11 @@ void Update(byte8 * actor)
 
 void __fastcall MoveUpdate(byte8 * actor, void *)
 {
+	auto data = enabled ? FindActor(actor) : 0;
 	if
 	(
-		enabled &&
-		FindActor(actor)
+		data &&
+		data->active
 	)
 	{
 		// No charging in the air: drop the held melee bit.
@@ -1633,14 +1672,22 @@ void __fastcall MoveUpdate(byte8 * actor, void *)
 	}
 }
 
-// Test build: log who changes Dante's state while a chain is running.
+// Every Dante state change: landing (any change while on the ground) allows
+// the next flurry. The log is for the test build.
 void __cdecl OnSetState(byte8 * actor, byte8 * returnAddr, uint32 state)
 {
-	if
-	(
-		!enabled ||
-		!FindActor(actor)
-	)
+	auto data = enabled ? FindActor(actor) : 0;
+	if (!data)
+	{
+		return;
+	}
+
+	if (Field<uint32>(actor, 0x1A64) & 1)
+	{
+		data->usedInAir = false;
+	}
+
+	if (!data->active)
 	{
 		return;
 	}
