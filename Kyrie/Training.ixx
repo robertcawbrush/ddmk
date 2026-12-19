@@ -690,6 +690,9 @@ struct ActorData
 	// motion can't shake the arc (it looked jagged in game).
 	float   x;
 	float   z;
+	// Inertia: forward speed kept after the fall starts, until landing or an
+	// enemy step. The fall state itself dropped Nero straight down in game.
+	bool    drifting;
 };
 
 ActorData actors[actorCount] = {};
@@ -700,6 +703,8 @@ bool anyStepResets = false;
 constexpr uint32 jumpButton = 4;
 // Forward speed along Nero's facing, same units as actor+2400.
 float forwardSpeed = 12.0f;
+// Forward speed kept through the fall after the taunt.
+float fallSpeed = 12.0f;
 
 // sin and cos without the C runtime (good to ~1e-6 on [-pi, pi]).
 void SinCos(float angle, float & sine, float & cosine)
@@ -838,6 +843,41 @@ void Fall(byte8 * actor, ActorData & data)
 
 	auto & flags = Field<uint32>(actor, 0x1A64);
 	flags = ((flags & ~1u) | 2u);
+
+	data.drifting = (fallSpeed > 0.0f);
+}
+
+// Each frame after the taunt: keep moving forward until Nero lands.
+void Drift(byte8 * actor, ActorData & data)
+{
+	if (!data.drifting)
+	{
+		return;
+	}
+
+	if (Field<uint32>(actor, 0x1A64) & 1)
+	{
+		data.drifting = false;
+
+		return;
+	}
+
+	auto dt = Field<float>(actor, 0x1C);
+	if
+	(
+		!(dt > 0.0f) ||
+		(dt > 4.0f)
+	)
+	{
+		dt = 1.0f;
+	}
+
+	float sine   = 0;
+	float cosine = 0;
+	SinCos(data.yaw, sine, cosine);
+
+	Field<float>(actor, 0x40) += (sine   * fallSpeed * dt);
+	Field<float>(actor, 0x48) += (cosine * fallSpeed * dt);
 }
 
 bool TryStart(byte8 * actor)
@@ -943,6 +983,7 @@ bool TryStart(byte8 * actor)
 	}
 
 	data->uses++;
+	data->drifting      = false;
 	data->active        = true;
 	data->boostPending  = true;
 	data->frames        = 0;
@@ -990,6 +1031,10 @@ void __fastcall FrameUpdate(byte8 * actor, void *)
 		Field<float>(actor, 0x40) = data->x;
 		Field<float>(actor, 0x44) = data->y;
 		Field<float>(actor, 0x48) = data->z;
+	}
+	else if (data)
+	{
+		Drift(actor, *data);
 	}
 
 	TryStart(actor);
@@ -1150,6 +1195,20 @@ void __fastcall ResetAir(byte8 * actor, void *, uint32 reason)
 		}
 	}
 
+	// Any enemy step ends the drift.
+	if
+	(
+		enabled &&
+		(reason == stepReason)
+	)
+	{
+		auto data = FindActor(actor, false);
+		if (data)
+		{
+			data->drifting = false;
+		}
+	}
+
 	reinterpret_cast<void(__thiscall *)(byte8 *, uint32)>(appBaseAddr + resetAirOff)(actor, reason);
 }
 
@@ -1161,12 +1220,18 @@ export void SetExperimental(bool enable, uint32 uses)
 	usesPerAir    = enable ? ((uses < 1) ? 1 : (uses > 5) ? 5 : uses) : 1;
 }
 
+constexpr float forwardSpeeds[] = { 0.0f, 6.0f, 12.0f, 18.0f, 36.0f };
+
 // 0 Off, 1 Short, 2 Medium, 3 Long, 4 Longer (twice Long).
 export void SetForward(uint32 index)
 {
-	constexpr float speeds[] = { 0.0f, 6.0f, 12.0f, 18.0f, 36.0f };
+	forwardSpeed = forwardSpeeds[(index < countof(forwardSpeeds)) ? index : 2];
+}
 
-	forwardSpeed = speeds[(index < countof(speeds)) ? index : 2];
+// Same steps, for the fall after the taunt.
+export void SetFallArc(uint32 index)
+{
+	fallSpeed = forwardSpeeds[(index < countof(forwardSpeeds)) ? index : 2];
 }
 
 export void Toggle(bool enable)

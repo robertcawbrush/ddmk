@@ -1947,6 +1947,8 @@ void NeroSection()
 
 			ResetConfig(neroAirTaunt);
 			ResetConfig(neroAirTauntForward);
+			ResetConfig(neroAirTauntFallArc);
+			NeroAirTaunt::SetFallArc(activeConfig.neroAirTauntFallArc);
 			ResetConfig(neroAirTauntExperimental);
 			ResetConfig(neroAirTauntUses);
 			NeroAirTaunt::SetExperimental(activeConfig.neroAirTauntExperimental, (activeConfig.neroAirTauntUses + 1));
@@ -2093,6 +2095,32 @@ void NeroSection()
 				{
 					NeroAirTaunt::SetForward(activeConfig.neroAirTauntForward);
 				}
+				ImGui::SameLine();
+				TooltipHelper
+				(
+					"(?)",
+					"How far forward Nero moves while rising."
+				);
+				if
+				(
+					GUI_Combo2
+					(
+						"Air Taunt Fall Arc",
+						airTauntForwardNames,
+						activeConfig.neroAirTauntFallArc,
+						queuedConfig.neroAirTauntFallArc
+					)
+				)
+				{
+					NeroAirTaunt::SetFallArc(activeConfig.neroAirTauntFallArc);
+				}
+				ImGui::SameLine();
+				TooltipHelper
+				(
+					"(?)",
+					"Inertia: Nero keeps moving forward as he falls after the taunt,\n"
+					"through attacks too, until he lands or enemy steps."
+				);
 				ImGui::PopItemWidth();
 
 				if
