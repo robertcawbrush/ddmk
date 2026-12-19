@@ -1480,6 +1480,9 @@ struct ActorData
 
 ActorData actors[actorCount] = {};
 bool enabled = false;
+// false: lock-on + air melee does the flurry, plain air melee Full House.
+// true: the other way round.
+bool flurryWithoutLockOn = false;
 
 template <typename T>
 T & Field(byte8 * addr, off_t off)
@@ -1536,8 +1539,9 @@ uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 		data->active = false;
 	}
 
-	// Without lock-on, air melee stays Full House (the dive kick).
-	if (!(Field<uint32>(actor, 0x1920) & lockOnButton))
+	// The other input stays Full House (the dive kick).
+	bool lockOn = (Field<uint32>(actor, 0x1920) & lockOnButton);
+	if (lockOn == flurryWithoutLockOn)
 	{
 		return move;
 	}
@@ -1731,14 +1735,8 @@ void __cdecl OnSetState(byte8 * actor, byte8 * returnAddr, uint32 state)
 		return;
 	}
 
-	// On the ground: the flag the game uses for the Sky Star reset
-	// (dmc4.exe+4DB286), or the state's ground flag.
-	auto ground = Field<byte8 *>(actor, 0x2470);
-	if
-	(
-		(Field<uint32>(actor, 0x1A64) & 1) ||
-		(ground && !Field<uint8>(ground, 0x34))
-	)
+	// On the ground (state flag 1).
+	if (Field<uint32>(actor, 0x1A64) & 1)
 	{
 		data->usedInAir = false;
 	}
@@ -2007,6 +2005,11 @@ export void Toggle(bool enable)
 			backupHelper.Restore(addr);
 		}
 	}
+}
+
+export void SetWithoutLockOn(bool enable)
+{
+	flurryWithoutLockOn = enable;
 }
 
 namespaceEnd();

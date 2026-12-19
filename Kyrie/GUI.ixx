@@ -1977,6 +1977,9 @@ void DanteSection()
 			ResetConfig(linkedDashes);
 			ToggleLinkedDashes(activeConfig.linkedDashes);
 
+			ResetConfig(airFlurryInput);
+			AirFlurry::SetWithoutLockOn(activeConfig.airFlurryInput == 1);
+
 			ResetConfig(airFlurry);
 			AirFlurry::Toggle(activeConfig.airFlurry);
 		}
@@ -2178,10 +2181,35 @@ void DanteSection()
 			TooltipHelper
 			(
 				"(?)",
-				"With Gilgamesh, lock-on + melee in the air does the flurry kick\n"
-				"(from Combo B) and Dante hangs in the air while it plays.\n"
-				"Air melee without lock-on is still Full House."
+				"With Gilgamesh, melee in the air does the flurry kick (from\n"
+				"Combo B) and Dante hangs in the air while it plays. Once per\n"
+				"jump; a jump cancel or landing gives it back. The input below\n"
+				"picks lock-on or not; the other one stays Full House."
 			);
+
+			{
+				static const char * airFlurryInputNames[] =
+				{
+					"Lock-On + Melee",
+					"Melee",
+				};
+
+				ImGui::PushItemWidth(150);
+				if
+				(
+					GUI_Combo2
+					(
+						"Air Flurry Input",
+						airFlurryInputNames,
+						activeConfig.airFlurryInput,
+						queuedConfig.airFlurryInput
+					)
+				)
+				{
+					AirFlurry::SetWithoutLockOn(activeConfig.airFlurryInput == 1);
+				}
+				ImGui::PopItemWidth();
+			}
 
 			ImGui::Text("");
 			ImGui::TreePop();
