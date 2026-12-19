@@ -166,13 +166,13 @@ export struct Config
 	bool neroAirTaunt = false;
 	// Forward speed kept through the fall after the air taunt (inertia), same
 	// steps as neroAirTauntForward.
-	uint32 neroAirTauntFallArc = 2;
+	uint32 neroAirTauntFallArc = 3;
 	// Experimental: more air taunts per jump, also back on the game's own
 	// enemy steps. Uses = neroAirTauntUses + 1 (1 to 5).
 	bool neroAirTauntExperimental = false;
 	uint32 neroAirTauntUses = 4;
 	// Air taunt forward movement: 0 Off, 1 Short, 2 Medium, 3 Long, 4 Longer.
-	uint32 neroAirTauntForward = 2;
+	uint32 neroAirTauntForward = 3;
 	// Which styles switch to Darkslayer on double tap. All on is the game default.
 	// Trickster, Swordmaster, Gunslinger, Royalguard.
 	bool darkslayerDoubleTap[4] = { true, true, true, true };

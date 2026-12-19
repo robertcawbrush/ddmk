@@ -655,10 +655,18 @@ constexpr uint32 tauntMove     = 0x2B;
 constexpr uint32 attackBank    = 12;
 constexpr uint32 fallState     = 0xB;
 constexpr uint32 stepReason    = 4;
-// Drop into the normal fall at the apex: the taunt's end (Nero standing up)
-// looked wrong in the air (Rob, in game).
-constexpr uint32 fallAfter     = 1;
-constexpr uint32 maxFrames     = 300;
+// The sail: a slow, high arc (DMC5's Ridin' High lasts seconds). Speed and
+// gravity are the last jump's scaled so the rise takes 4 times as long and
+// goes 1.5 times as high: time ratio a / b = 4, height ratio a^2 / b = 1.5.
+constexpr float  sailSpeedScale   = 0.375f;
+constexpr float  sailGravityScale = 0.09375f;
+// Sail down until falling this share of the start speed, then the normal fall.
+constexpr float  sailEndShare     = 0.75f;
+// Taunt animation speed during the sail; it holds still from part 2 on so
+// the drop kick pose stays and the stand-up at the end never plays.
+constexpr float  animSpeed        = 0.35f;
+constexpr uint32 holdPart         = 2;
+constexpr uint32 maxFrames        = 900;
 constexpr new_size_t actorCount = 8;
 
 constexpr off_t startAttackOff  = 0x4CBC50;
@@ -680,6 +688,10 @@ struct ActorData
 	uint32  fallingFrames;
 	float   speed;
 	float   gravity;
+	// The jump's own gravity, handed to the normal fall.
+	float   jumpGravity;
+	byte8 * lastMotion;
+	float   lastFrame;
 	// Height and vertical speed driven here (in game the taunt dropped
 	// Nero quickly when only actor+11F4 was set).
 	float   y;
@@ -828,7 +840,7 @@ void Fall(byte8 * actor, ActorData & data)
 	auto Carry = [&]()
 	{
 		Field<float>(actor, 0x11F4) = data.vy;
-		Field<float>(actor, 0x1204) = data.gravity;
+		Field<float>(actor, 0x1204) = data.jumpGravity;
 		Field<float>(actor, 0x2400) = forwardSpeed;
 		Field<float>(actor, 0x2408) = data.yaw;
 	};
@@ -988,8 +1000,10 @@ bool TryStart(byte8 * actor)
 	data->boostPending  = true;
 	data->frames        = 0;
 	data->fallingFrames = 0;
-	data->speed         = speed;
-	data->gravity       = gravity;
+	data->speed         = (speed   * sailSpeedScale);
+	data->gravity       = (gravity * sailGravityScale);
+	data->jumpGravity   = gravity;
+	data->lastMotion    = 0;
 
 	Log
 	(
@@ -1140,15 +1154,33 @@ void Update(byte8 * actor)
 		Field<uint32>(actor, (0x3874 + (index * 0x2C))) = 2;
 	}
 
-	if (data->vy <= 0.0f)
+	// Slow the taunt animation, then hold the pose ([actor+301C]+4C is the
+	// motion frame).
 	{
-		data->fallingFrames++;
+		auto motion = Field<byte8 *>(actor, 0x301C);
+		if (motion)
+		{
+			auto & frame = Field<float>(motion, 0x4C);
+
+			if
+			(
+				(motion == data->lastMotion) &&
+				(frame > data->lastFrame) &&
+				((frame - data->lastFrame) < 10.0f)
+			)
+			{
+				frame = (part >= holdPart) ? data->lastFrame : (data->lastFrame + ((frame - data->lastFrame) * animSpeed));
+			}
+
+			data->lastMotion = motion;
+			data->lastFrame  = frame;
+		}
 	}
 
 	if
 	(
-		((part >= 3) && (data->vy <= 0.0f)) ||
-		(data->fallingFrames >= fallAfter) ||
+		(data->vy <= -(data->speed * sailEndShare)) ||
+		(part >= 3) ||
 		(data->frames >= maxFrames)
 	)
 	{
