@@ -2148,7 +2148,7 @@ void NeroSection()
 					"(?)",
 					"Test setting: the frame of the taunt animation Nero holds while\n"
 					"sailing. Raise it for later in the kick, lower it for earlier.\n"
-					"The kick ends at 13, so the highest is 12.9."
+					"The kick is frames 10 to 13; after that he starts standing up."
 				);
 
 				if

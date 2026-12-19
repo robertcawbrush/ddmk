@@ -666,9 +666,12 @@ constexpr float  sailEndShare     = 0.75f;
 // The taunt animation (motion 0x30A) plays at normal speed up to holdFrame,
 // then holds there so the kick stays out and the stand-up never plays. In
 // game part 2 (motion event 2) came at frame 10, Nero still squatting, and
-// part 3 (the stand-up) at frame 13, so the hold stays below 13. The sprint
-// drop kick on the ground is the same move 0x2B (logged in game).
-constexpr float  maxHoldFrame     = 12.9f;
+// part 3 (the stand-up) at frame 13. Parts advance when the motion event
+// count (byte actor+2362) reaches the part number, so it is kept at 2 during
+// the sail and any frame can be held. The sprint drop kick on the ground is
+// the same move 0x2B (logged in game).
+constexpr float  maxHoldFrame     = 300.0f;
+constexpr uint8  maxEvents        = 2;
 constexpr float  animSpeed        = 1.0f;
 float            holdFrame        = 12.0f;
 constexpr uint32 maxFrames        = 900;
@@ -1302,6 +1305,22 @@ void Update(byte8 * actor)
 
 void __fastcall MoveUpdate(byte8 * actor, void *)
 {
+	if (enabled)
+	{
+		auto data = FindActor(actor, false);
+		if
+		(
+			data &&
+			data->active &&
+			!data->boostPending &&
+			InTaunt(actor) &&
+			(Field<uint8>(actor, 0x2362) > maxEvents)
+		)
+		{
+			Field<uint8>(actor, 0x2362) = maxEvents;
+		}
+	}
+
 	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + moveUpdateOff)(actor);
 
 	if (enabled)
