@@ -1374,3 +1374,422 @@ export void Toggle(bool enable)
 }
 
 namespaceEnd();
+
+
+
+// Feather Combo
+// DMC5's air Balrog Feather Combo on Gilgamesh: in the air, melee does a
+// hook then an uppercut, and melee again does a big overhead punch that
+// spikes the enemy down. DMC4 has no such move, so it is built from
+// Gilgamesh's own moves (names and ids from dmc4_hook's ATCK_ID list, MIT,
+// github.com/muhopensores/dmc4_hook, src/sdk/ReClass_Internal.hpp):
+//   hook     move 0x1B, Combo A2 (right body blow)
+//   uppercut move 0x27, Beast Uppercut
+//   overhead move 0x25, Shocking (Swordmaster air punch into the ground)
+//
+// Gilgamesh's plain air melee is Full House, move 0x20 (attack table entry
+// 32). Every Dante attack starts through dmc4.exe+4CBC50 (eax actor, ecx
+// move), so a jump there swaps 0x20 for the hook, or for the overhead while
+// the uppercut is playing.
+//
+// The chain runs in Dante's per-frame attack update, vtable slot 0x390
+// (dmc4.exe+4F1E70, switch on the move id at actor+1A74). When the hook's
+// melee cancel window opens (actor+3874+3*2C == 2), the uppercut starts by
+// itself. A melee press during the uppercut is kept until its window opens.
+
+namespaceStart(FeatherCombo);
+
+constexpr uint32 meleeButton    = 1;
+constexpr uint32 fullHouseMove  = 0x20;
+constexpr uint32 hookMove       = 0x1B;
+constexpr uint32 uppercutMove   = 0x27;
+constexpr uint32 overheadMove   = 0x25;
+constexpr uint32 gilgameshId    = 5;
+constexpr uint32 attackBank     = 12;
+constexpr uint32 minFrames      = 6;
+constexpr uint32 maxHookFrames  = 45;
+constexpr new_size_t actorCount = 8;
+
+constexpr off_t startAttackOff = 0x4CBC50;
+constexpr off_t moveUpdateOff  = 0x4F1E70;
+constexpr off_t moveUpdateSlots[] =
+{
+	0xC77AB8, // Dante vtable 0xC77728 + 0x390
+	0xC77FE0, // second Dante vtable, same slot
+};
+
+constexpr byte8 startAttackBytes[] =
+{
+	0x53,       // push ebx
+	0x33, 0xDB, // xor ebx,ebx
+	0x57,       // push edi
+	0x8B, 0xF8, // mov edi,eax
+};
+
+enum
+{
+	PHASE_NONE,
+	PHASE_HOOK,
+	PHASE_UPPERCUT,
+};
+
+struct ActorData
+{
+	byte8 * actor;
+	uint32  phase;
+	uint32  frames;
+	bool    pending;
+};
+
+ActorData actors[actorCount] = {};
+bool enabled = false;
+
+typedef void(__cdecl * StartAttack_t)(byte8 * actor, uint32 move);
+StartAttack_t StartAttack = 0;
+
+template <typename T>
+T & Field(byte8 * addr, off_t off)
+{
+	return *reinterpret_cast<T *>(addr + off);
+}
+
+ActorData * FindActor(byte8 * actor)
+{
+	for_all(index, actorCount)
+	{
+		if (actors[index].actor == actor)
+		{
+			return &actors[index];
+		}
+	}
+
+	return 0;
+}
+
+ActorData * NewActor(byte8 * actor)
+{
+	auto data = FindActor(actor);
+	if (!data)
+	{
+		data = FindActor(0);
+	}
+
+	if (data)
+	{
+		*data = {};
+		data->actor = actor;
+	}
+
+	return data;
+}
+
+void LogMove(const char * what, byte8 * actor, uint32 move)
+{
+	Log
+	(
+		"Feather Combo: %s move %X (was %X, bank %u, flags %X, y %g, vy %g)",
+		what,
+		move,
+		Field<uint32>(actor, 0x1A74),
+		Field<uint32>(actor, 0x1A14),
+		Field<uint32>(actor, 0x1A64),
+		Field<float >(actor, 0x44  ),
+		Field<float >(actor, 0x11F4)
+	);
+}
+
+void Begin(ActorData & data, uint32 phase)
+{
+	data.phase   = phase;
+	data.frames  = 0;
+	data.pending = false;
+}
+
+// Called for every attack start. Returns the move to start instead.
+uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
+{
+	if
+	(
+		!enabled ||
+		(move != fullHouseMove) ||
+		(Field<uint32>(actor, 0x19AC) != CHARACTER::DANTE) ||
+		(Field<uint32>(actor, 0x23A4) != gilgameshId)
+	)
+	{
+		return move;
+	}
+
+	auto data = FindActor(actor);
+
+	if
+	(
+		data &&
+		(data->phase == PHASE_HOOK)
+	)
+	{
+		LogMove("hook -> uppercut (press)", actor, uppercutMove);
+		Begin(*data, PHASE_UPPERCUT);
+
+		return uppercutMove;
+	}
+
+	if
+	(
+		data &&
+		(data->phase == PHASE_UPPERCUT)
+	)
+	{
+		LogMove("uppercut -> overhead (press)", actor, overheadMove);
+		*data = {};
+
+		return overheadMove;
+	}
+
+	data = NewActor(actor);
+	if (!data)
+	{
+		return move;
+	}
+
+	LogMove("Full House -> hook", actor, hookMove);
+	Begin(*data, PHASE_HOOK);
+
+	return hookMove;
+}
+
+bool MeleeWindowOpen(byte8 * actor)
+{
+	return (Field<uint32>(actor, (0x3874 + (3 * 0x2C))) == 2);
+}
+
+void Update(byte8 * actor)
+{
+	auto data = FindActor(actor);
+	if (!data)
+	{
+		return;
+	}
+
+	auto move = Field<uint32>(actor, 0x1A74);
+
+	uint32 expected = (data->phase == PHASE_HOOK) ? hookMove : uppercutMove;
+
+	if
+	(
+		(Field<uint32>(actor, 0x1A14) != attackBank) ||
+		(move != expected)
+	)
+	{
+		// The uppercut ended before its window opened: still do the overhead
+		// if melee was pressed and Dante is in the air.
+		if
+		(
+			(data->phase == PHASE_UPPERCUT) &&
+			data->pending &&
+			(Field<uint32>(actor, 0x1A64) & 2) &&
+			!(Field<uint32>(actor, 0x1A64) & 1)
+		)
+		{
+			LogMove("uppercut ended -> overhead", actor, overheadMove);
+			*data = {};
+			StartAttack(actor, overheadMove);
+
+			return;
+		}
+
+		LogMove("chain ended", actor, move);
+		*data = {};
+
+		return;
+	}
+
+	data->frames++;
+
+	if (Field<uint32>(actor, 0x1924) & meleeButton)
+	{
+		data->pending = true;
+	}
+
+	if (data->frames < minFrames)
+	{
+		return;
+	}
+
+	if (data->phase == PHASE_HOOK)
+	{
+		if
+		(
+			MeleeWindowOpen(actor) ||
+			(data->frames >= maxHookFrames)
+		)
+		{
+			LogMove("hook -> uppercut", actor, uppercutMove);
+			Begin(*data, PHASE_UPPERCUT);
+			StartAttack(actor, uppercutMove);
+		}
+
+		return;
+	}
+
+	if
+	(
+		data->pending &&
+		MeleeWindowOpen(actor)
+	)
+	{
+		LogMove("uppercut -> overhead", actor, overheadMove);
+		*data = {};
+		StartAttack(actor, overheadMove);
+	}
+}
+
+void __fastcall MoveUpdate(byte8 * actor, void *)
+{
+	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + moveUpdateOff)(actor);
+
+	if (enabled)
+	{
+		Update(actor);
+	}
+}
+
+bool Matches(byte8 * addr, const byte8 * bytes, new_size_t size)
+{
+	for_all(index, size)
+	{
+		if (addr[index] != bytes[index])
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+export void Toggle(bool enable)
+{
+	LogFunction(enable);
+
+	static bool run = false;
+	static bool startOk = false;
+	static bool slotOk[countof(moveUpdateSlots)] = {};
+	static byte8 * startFunc = 0;
+
+	auto startAddr = (appBaseAddr + startAttackOff);
+
+	if (!run)
+	{
+		{
+			constexpr byte8 sect0[] =
+			{
+				0x8B, 0x44, 0x24, 0x04,       // mov eax,[esp+04]
+				0x8B, 0x4C, 0x24, 0x08,       // mov ecx,[esp+08]
+				0x6A, 0xFF,                   // push -01
+				0xE8, 0x00, 0x00, 0x00, 0x00, // call dmc4.exe+4CBC50
+				0xC3,                         // ret
+			};
+
+			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+			CopyMemory(func.sect0, sect0, sizeof(sect0));
+			WriteCall((func.sect0 + 0xA), startAddr);
+
+			StartAttack = reinterpret_cast<StartAttack_t>(func.addr);
+		}
+
+		startOk = Matches(startAddr, startAttackBytes, sizeof(startAttackBytes));
+		if (!startOk)
+		{
+			Log("%s: unexpected bytes at %X, not patched.", FUNC_NAME, startAttackOff);
+		}
+		else
+		{
+			backupHelper.Save(startAddr, sizeof(startAttackBytes));
+
+			// Jumped to from dmc4.exe+4CBC50: lets OnStartAttack swap the
+			// move in ecx, then runs the replaced bytes and jumps back.
+			constexpr byte8 sect0[] =
+			{
+				0x60,                         // pushad
+				0x51,                         // push ecx
+				0x50,                         // push eax
+				0xE8, 0x00, 0x00, 0x00, 0x00, // call OnStartAttack
+				0x83, 0xC4, 0x08,             // add esp,08
+				0x89, 0x44, 0x24, 0x18,       // mov [esp+18],eax (pushad ecx)
+				0x61,                         // popad
+				0x53,                         // push ebx
+				0x33, 0xDB,                   // xor ebx,ebx
+				0x57,                         // push edi
+				0x8B, 0xF8,                   // mov edi,eax
+				0xE9, 0x00, 0x00, 0x00, 0x00, // jmp dmc4.exe+4CBC56
+			};
+
+			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+			CopyMemory(func.sect0, sect0, sizeof(sect0));
+			WriteCall((func.sect0 + 3), OnStartAttack);
+			WriteJump((func.sect0 + 0x16), (startAddr + sizeof(startAttackBytes)));
+
+			startFunc = func.addr;
+		}
+
+		for_all(index, countof(moveUpdateSlots))
+		{
+			auto addr = (appBaseAddr + moveUpdateSlots[index]);
+
+			// Other exe builds have other addresses: leave them alone.
+			slotOk[index] = (*reinterpret_cast<byte8 **>(addr) == (appBaseAddr + moveUpdateOff));
+			if (!slotOk[index])
+			{
+				Log("%s: slot %X does not hold %X, not patched.", FUNC_NAME, moveUpdateSlots[index], moveUpdateOff);
+			}
+			else
+			{
+				backupHelper.Save(addr, 4);
+			}
+		}
+	}
+
+	run = true;
+
+	enabled = enable;
+
+	if (!enable)
+	{
+		for_all(index, actorCount)
+		{
+			actors[index] = {};
+		}
+	}
+
+	if (startOk)
+	{
+		if (enable)
+		{
+			WriteJump(startAddr, startFunc, (sizeof(startAttackBytes) - 5));
+		}
+		else
+		{
+			backupHelper.Restore(startAddr);
+		}
+	}
+
+	for_all(index, countof(moveUpdateSlots))
+	{
+		if (!slotOk[index])
+		{
+			continue;
+		}
+
+		auto addr = (appBaseAddr + moveUpdateSlots[index]);
+
+		if (enable)
+		{
+			Write<void *>(addr, MoveUpdate);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
+		}
+	}
+}
+
+namespaceEnd();

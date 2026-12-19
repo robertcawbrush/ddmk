@@ -1976,6 +1976,9 @@ void DanteSection()
 
 			ResetConfig(linkedDashes);
 			ToggleLinkedDashes(activeConfig.linkedDashes);
+
+			ResetConfig(featherCombo);
+			FeatherCombo::Toggle(activeConfig.featherCombo);
 		}
 		ImGui::Text("");
 
@@ -2157,6 +2160,27 @@ void DanteSection()
 				"(?)",
 				"Trickster's Dash links into more dashes outside Devil Trigger,\n"
 				"the same way it does in Devil Trigger."
+			);
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Gilgamesh Feather Combo",
+					activeConfig.featherCombo,
+					queuedConfig.featherCombo
+				)
+			)
+			{
+				FeatherCombo::Toggle(activeConfig.featherCombo);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"With Gilgamesh, air melee does a hook then an uppercut,\n"
+				"and melee again does an overhead punch down (Shocking).\n"
+				"It replaces Full House. Built from DMC4's own Gilgamesh moves."
 			);
 
 			ImGui::Text("");

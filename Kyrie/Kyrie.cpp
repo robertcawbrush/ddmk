@@ -147,6 +147,9 @@ uint32 DllMain
 		ToggleLinkedDashes(false);
 		ToggleLinkedDashes(activeConfig.linkedDashes);
 
+		FeatherCombo::Toggle(false);
+		FeatherCombo::Toggle(activeConfig.featherCombo);
+
 
 
 		Event::Toggle(false);
