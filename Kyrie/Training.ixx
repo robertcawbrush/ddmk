@@ -1450,6 +1450,17 @@ constexpr off_t resetAirSlots[] =
 	0xC77EFC, // second Dante vtable, same slot
 };
 constexpr uint32 skyStarReason = 4;
+// Checks an attack table entry's condition (entry+1C). Full House uses
+// condition 8: height above the floor >= [[actor+248C]+15C] (4D7DEE).
+constexpr off_t checkCondOff   = 0x4D7C70;
+constexpr off_t checkCondSlots[] =
+{
+	0xC779D0, // Dante vtable 0xC77728 + 0x2A8
+	0xC77EF8, // second Dante vtable, same slot
+};
+constexpr uint32 fullHouseCond   = 8;
+// The flurry may start this much lower than Full House.
+constexpr float  flurryHeightMul = 0.5f;
 constexpr off_t moveUpdateOff  = 0x4F1E70;
 constexpr off_t moveUpdateSlots[] =
 {
@@ -1760,6 +1771,35 @@ void __cdecl OnSetState(byte8 * actor, byte8 * returnAddr, uint32 state)
 	);
 }
 
+// Lower Full House's minimum height when the input is the flurry's, so the
+// flurry can start closer to the floor. Full House itself is unchanged.
+bool __fastcall CheckCond(byte8 * actor, void *, uint32 cond)
+{
+	auto func = reinterpret_cast<bool(__thiscall *)(byte8 *, uint32)>(appBaseAddr + checkCondOff);
+
+	auto params = Field<byte8 *>(actor, 0x248C);
+	if
+	(
+		!enabled ||
+		(cond != fullHouseCond) ||
+		!params ||
+		(Field<uint32>(actor, 0x19AC) != CHARACTER::DANTE) ||
+		(Field<uint32>(actor, 0x23A4) != gilgameshId) ||
+		(static_cast<bool>(Field<uint32>(actor, 0x1920) & lockOnButton) == flurryWithoutLockOn)
+	)
+	{
+		return func(actor, cond);
+	}
+
+	auto & minHeight = Field<float>(params, 0x15C);
+	float  saved     = minHeight;
+	minHeight = (saved * flurryHeightMul);
+	bool result = func(actor, cond);
+	minHeight = saved;
+
+	return result;
+}
+
 // Same reset as Sky Star: an enemy step (jump cancel) allows another flurry.
 // The game also enemy-steps by itself during an attack when the jump cancel
 // window's byte (actor+3928) is set (dmc4.exe+53A3F1), which happened after
@@ -1867,6 +1907,40 @@ export void Toggle(bool enable)
 			{
 				backupHelper.Save(addr, 4);
 			}
+		}
+	}
+
+	static bool condSlotOk[countof(checkCondSlots)] = {};
+
+	for_all(index, countof(checkCondSlots))
+	{
+		auto addr = (appBaseAddr + checkCondSlots[index]);
+
+		if (!run)
+		{
+			condSlotOk[index] = (*reinterpret_cast<byte8 **>(addr) == (appBaseAddr + checkCondOff));
+			if (!condSlotOk[index])
+			{
+				Log("%s: slot %X does not hold %X, not patched.", FUNC_NAME, checkCondSlots[index], checkCondOff);
+			}
+			else
+			{
+				backupHelper.Save(addr, 4);
+			}
+		}
+
+		if (!condSlotOk[index])
+		{
+			continue;
+		}
+
+		if (enable)
+		{
+			Write<void *>(addr, CheckCond);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
 		}
 	}
 
