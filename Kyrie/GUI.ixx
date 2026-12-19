@@ -1986,8 +1986,8 @@ void NeroSection()
 			(
 				"(?)",
 				"Blue Rose charge shot: the 1 second charge is gone, the big shot\n"
-				"takes 2.5 seconds and no longer knocks enemies away, and the red\n"
-				"max charge (bomb) takes 5 seconds and keeps its knockback."
+				"takes 2.25 seconds and no longer knocks enemies away, and the red\n"
+				"max charge (bomb) takes 4.5 seconds and keeps its knockback."
 			);
 
 			ImGui::Text("");

@@ -342,7 +342,7 @@ export void ToggleNeroDMCVSplit(bool enable)
 // commands of 420 / 240 / 60 frames. The command recognizer's hold step
 // (dmc4.exe+53BA61, edi actor, ecx progress entry, esi step, word +A =
 // frames) is hooked so for Nero level 1 never comes (frames above the
-// 10000 cap) and levels 2 / 3 need 150 / 300 frames (2.5 s / 5 s).
+// 10000 cap) and levels 2 / 3 need 135 / 270 frames (2.25 s / 4.5 s).
 namespaceStart(NeroChargeShot);
 
 constexpr off_t hookOffs[] =
@@ -370,8 +370,8 @@ constexpr uint32 chargeLv1Command = 0x21;
 constexpr uint32 chargeLv2Command = 0x24;
 constexpr uint32 chargeLv3Command = 0x26;
 constexpr uint32 chargeLv1Frames = 0xFFFF;
-constexpr uint32 chargeLv2Frames = 150;
-constexpr uint32 chargeLv3Frames = 300;
+constexpr uint32 chargeLv2Frames = 135;
+constexpr uint32 chargeLv3Frames = 270;
 
 constexpr uint32 statusSize = 0x6C;
 constexpr uint32 chargeShotLv2 = 8;
