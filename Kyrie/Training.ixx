@@ -1483,6 +1483,8 @@ constexpr uint32 minFrames      = 6;
 constexpr uint32 maxAutoFrames  = 45;
 // Ground punches walk in place in the air; play them faster.
 constexpr float  punchSpeed     = 1.5f;
+// The punches step far forward; keep this share of their forward movement.
+constexpr float  punchMoveShare = 0.3f;
 
 struct AirMove
 {
@@ -1492,13 +1494,15 @@ struct AirMove
 	// The next step starts by itself, without a press.
 	bool   autoNext[3];
 	float  speed[3];
+	// Share of the move's own horizontal movement to keep.
+	float  moveShare[3];
 };
 
 constexpr AirMove airMoves[] =
 {
-	{ "Flurry Kick", 1, { flurryMove, 0, 0 }, { false, false, false }, { 1.0f, 1.0f, 1.0f } },
+	{ "Flurry Kick", 1, { flurryMove, 0, 0 }, { false, false, false }, { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f } },
 	// Combo A straight and body blow, then a press for Shocking.
-	{ "Punches", 3, { 0x1A, 0x1B, shockingMove }, { true, false, false }, { punchSpeed, punchSpeed, 1.0f } },
+	{ "Punches", 3, { 0x1A, 0x1B, shockingMove }, { true, false, false }, { punchSpeed, punchSpeed, 1.0f }, { punchMoveShare, punchMoveShare, 1.0f } },
 };
 
 struct ActorData
@@ -1517,6 +1521,8 @@ struct ActorData
 	uint32  frames;
 	float   holdY;
 	float   lastFrame;
+	float   lastX;
+	float   lastZ;
 };
 
 ActorData actors[actorCount] = {};
@@ -1579,6 +1585,8 @@ uint32 Begin(byte8 * actor, ActorData & data, uint32 index)
 	data.frames    = 0;
 	data.holdY     = Field<float>(actor, 0x44);
 	data.lastFrame = -1.0f;
+	data.lastX     = Field<float>(actor, 0x40);
+	data.lastZ     = Field<float>(actor, 0x48);
 
 	return CurrentMove().moves[index];
 }
@@ -1837,6 +1845,20 @@ void Update(byte8 * actor)
 	}
 
 	data->frames++;
+
+	// Keep only part of the move's horizontal movement.
+	{
+		auto share = airMove.moveShare[index];
+		auto & x = Field<float>(actor, 0x40);
+		auto & z = Field<float>(actor, 0x48);
+		if (share != 1.0f)
+		{
+			x = (data->lastX + ((x - data->lastX) * share));
+			z = (data->lastZ + ((z - data->lastZ) * share));
+		}
+		data->lastX = x;
+		data->lastZ = z;
+	}
 
 	// Hang in the air during ground moves, sinking slowly.
 	if
