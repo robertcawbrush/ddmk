@@ -136,6 +136,15 @@ uint32 DllMain
 		NeroChargeShot::Toggle(false);
 		NeroChargeShot::Toggle(activeConfig.neroChargeShot);
 
+		NeroAirTaunt::SetForward(activeConfig.neroAirTauntForward);
+		NeroAirTaunt::SetFallArc(activeConfig.neroAirTauntFallArc);
+		NeroAirTaunt::SetHoldFrame(activeConfig.neroAirTauntHoldFrame);
+		NeroAirTaunt::SetSound(activeConfig.neroAirTauntSound);
+		NeroAirTaunt::SetTrail(activeConfig.neroAirTauntTrail);
+		NeroAirTaunt::SetExperimental(activeConfig.neroAirTauntExperimental, (activeConfig.neroAirTauntUses + 1));
+		NeroAirTaunt::Toggle(false);
+		NeroAirTaunt::Toggle(activeConfig.neroAirTaunt);
+
 		UpdateDarkslayerDoubleTap(activeConfig.darkslayerDoubleTap);
 
 		AirTauntEcstasy::Toggle(false);

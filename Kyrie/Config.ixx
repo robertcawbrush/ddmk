@@ -162,6 +162,23 @@ export struct Config
 	bool neroExceedSpeed = false;
 	// 0 double, 1 triple, 2 quadruple.
 	uint32 neroExceedSpeedMult = 0;
+	// Nero: taunt in the air pushes him up like a jump (DMC5 Ridin' High).
+	bool neroAirTaunt = false;
+	// Forward speed kept through the fall after the air taunt (inertia), same
+	// steps as neroAirTauntForward.
+	uint32 neroAirTauntFallArc = 2;
+	// Test: motion frame the air taunt pose holds at.
+	float neroAirTauntHoldFrame = 12.9f;
+	// Plays the start of Calibur's sound (bank actor+2340, id 42) on the air taunt.
+	bool   neroAirTauntSound     = true;
+	// Calibur's colored trail (Nero effect 0x12) during the air taunt.
+	bool   neroAirTauntTrail     = true;
+	// Experimental: more air taunts per jump, also back on the game's own
+	// enemy steps. Uses = neroAirTauntUses + 1 (1 to 5).
+	bool neroAirTauntExperimental = false;
+	uint32 neroAirTauntUses = 4;
+	// Air taunt forward movement: 0 Off, 1 Short, 2 Medium, 3 Long, 4 Longer.
+	uint32 neroAirTauntForward = 2;
 	// Which styles switch to Darkslayer on double tap. All on is the game default.
 	// Trickster, Swordmaster, Gunslinger, Royalguard.
 	bool darkslayerDoubleTap[4] = { true, true, true, true };
@@ -460,6 +477,14 @@ void CreateMembers(Config & Prep_arg(config))
 	Create<bool >(member, "neroChargeShot"     , config.neroChargeShot     );
 	Create<bool >(member, "neroExceedSpeed"    , config.neroExceedSpeed    );
 	Create<uint32>(member, "neroExceedSpeedMult", config.neroExceedSpeedMult);
+	Create<bool >(member, "neroAirTaunt"       , config.neroAirTaunt       );
+	Create<uint32>(member, "neroAirTauntForward", config.neroAirTauntForward);
+	Create<uint32>(member, "neroAirTauntFallArc", config.neroAirTauntFallArc);
+	Create<float >(member, "neroAirTauntHoldFrame", config.neroAirTauntHoldFrame);
+	Create<bool  >(member, "neroAirTauntSound"    , config.neroAirTauntSound    );
+	Create<bool  >(member, "neroAirTauntTrail"    , config.neroAirTauntTrail    );
+	Create<bool >(member, "neroAirTauntExperimental", config.neroAirTauntExperimental);
+	Create<uint32>(member, "neroAirTauntUses"   , config.neroAirTauntUses   );
 	CreateArray<bool, 4>(member, "darkslayerDoubleTap", config.darkslayerDoubleTap);
 	Create<bool >(member, "airTauntEcstasy"    , config.airTauntEcstasy    );
 	Create<bool >(member, "threeSkyStars"      , config.threeSkyStars      );
@@ -683,6 +708,14 @@ void ToJSON(Config & Prep_arg(config))
 	Set<bool >(member["neroChargeShot"     ], config.neroChargeShot     );
 	Set<bool >(member["neroExceedSpeed"    ], config.neroExceedSpeed    );
 	Set<uint32>(member["neroExceedSpeedMult"], config.neroExceedSpeedMult);
+	Set<bool >(member["neroAirTaunt"       ], config.neroAirTaunt       );
+	Set<uint32>(member["neroAirTauntForward"], config.neroAirTauntForward);
+	Set<uint32>(member["neroAirTauntFallArc"], config.neroAirTauntFallArc);
+	Set<float >(member["neroAirTauntHoldFrame"], config.neroAirTauntHoldFrame);
+	Set<bool  >(member["neroAirTauntSound"    ], config.neroAirTauntSound    );
+	Set<bool  >(member["neroAirTauntTrail"    ], config.neroAirTauntTrail    );
+	Set<bool >(member["neroAirTauntExperimental"], config.neroAirTauntExperimental);
+	Set<uint32>(member["neroAirTauntUses"   ], config.neroAirTauntUses   );
 	SetArray<bool, 4>(member["darkslayerDoubleTap"], config.darkslayerDoubleTap);
 	Set<bool >(member["airTauntEcstasy"    ], config.airTauntEcstasy    );
 	Set<bool >(member["threeSkyStars"      ], config.threeSkyStars      );
@@ -898,6 +931,14 @@ void ToConfig(Config & Prep_arg(config))
 	config.neroChargeShot      = Get<bool >(member["neroChargeShot"     ]);
 	config.neroExceedSpeed     = Get<bool >(member["neroExceedSpeed"    ]);
 	config.neroExceedSpeedMult = Get<uint32>(member["neroExceedSpeedMult"]);
+	config.neroAirTaunt        = Get<bool >(member["neroAirTaunt"       ]);
+	config.neroAirTauntForward = Get<uint32>(member["neroAirTauntForward"]);
+	config.neroAirTauntFallArc = Get<uint32>(member["neroAirTauntFallArc"]);
+	config.neroAirTauntHoldFrame = Get<float >(member["neroAirTauntHoldFrame"]);
+	config.neroAirTauntSound     = Get<bool  >(member["neroAirTauntSound"    ]);
+	config.neroAirTauntTrail     = Get<bool  >(member["neroAirTauntTrail"    ]);
+	config.neroAirTauntExperimental = Get<bool >(member["neroAirTauntExperimental"]);
+	config.neroAirTauntUses    = Get<uint32>(member["neroAirTauntUses"   ]);
 	GetArray<bool, 4>(config.darkslayerDoubleTap, member["darkslayerDoubleTap"]);
 	config.airTauntEcstasy     = Get<bool >(member["airTauntEcstasy"    ]);
 	config.threeSkyStars       = Get<bool >(member["threeSkyStars"      ]);

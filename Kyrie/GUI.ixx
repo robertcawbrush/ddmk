@@ -1944,6 +1944,22 @@ void NeroSection()
 
 			ResetConfig(neroExceedSpeed);
 			ResetConfig(neroExceedSpeedMult);
+
+			ResetConfig(neroAirTaunt);
+			ResetConfig(neroAirTauntForward);
+			ResetConfig(neroAirTauntFallArc);
+			ResetConfig(neroAirTauntHoldFrame);
+			ResetConfig(neroAirTauntSound);
+			ResetConfig(neroAirTauntTrail);
+			NeroAirTaunt::SetTrail(activeConfig.neroAirTauntTrail);
+			NeroAirTaunt::SetSound(activeConfig.neroAirTauntSound);
+			NeroAirTaunt::SetHoldFrame(activeConfig.neroAirTauntHoldFrame);
+			NeroAirTaunt::SetFallArc(activeConfig.neroAirTauntFallArc);
+			ResetConfig(neroAirTauntExperimental);
+			ResetConfig(neroAirTauntUses);
+			NeroAirTaunt::SetExperimental(activeConfig.neroAirTauntExperimental, (activeConfig.neroAirTauntUses + 1));
+			NeroAirTaunt::SetForward(activeConfig.neroAirTauntForward);
+			NeroAirTaunt::Toggle(activeConfig.neroAirTaunt);
 		}
 		ImGui::Text("");
 
@@ -2029,6 +2045,205 @@ void NeroSection()
 				"takes 2.25 seconds and no longer knocks enemies away, and the red\n"
 				"max charge (bomb) takes 4.5 seconds and keeps its knockback."
 			);
+
+			{
+				static const char * airTauntUsesNames[] =
+				{
+					"1",
+					"2",
+					"3",
+					"4",
+					"5",
+				};
+
+				static const char * airTauntForwardNames[] =
+				{
+					"Off",
+					"Short",
+					"Medium",
+					"Long",
+					"Longer",
+				};
+
+				if
+				(
+					GUI_Checkbox2
+					(
+						"Air Taunt Jump",
+						activeConfig.neroAirTaunt,
+						queuedConfig.neroAirTaunt
+					)
+				)
+				{
+					NeroAirTaunt::Toggle(activeConfig.neroAirTaunt);
+				}
+				ImGui::SameLine();
+				TooltipHelper
+				(
+					"(?)",
+					"Taunt in the air: Nero drop kicks up and forward in an arc, as\n"
+					"with Ridin' High in DMC5. You can Exceed, attack, shoot or jump\n"
+					"out of it. One per jump: it comes back on landing or enemy step."
+				);
+
+				ImGui::BeginDisabled(!activeConfig.neroAirTaunt);
+
+				if
+				(
+					GUI_Checkbox2
+					(
+						"Calibur Sound",
+						activeConfig.neroAirTauntSound,
+						queuedConfig.neroAirTauntSound
+					)
+				)
+				{
+					NeroAirTaunt::SetSound(activeConfig.neroAirTauntSound);
+				}
+				ImGui::SameLine();
+				TooltipHelper
+				(
+					"(?)",
+					"Plays the start of Calibur's sound when the air taunt starts."
+				);
+
+				if
+				(
+					GUI_Checkbox2
+					(
+						"Calibur Trail",
+						activeConfig.neroAirTauntTrail,
+						queuedConfig.neroAirTauntTrail
+					)
+				)
+				{
+					NeroAirTaunt::SetTrail(activeConfig.neroAirTauntTrail);
+				}
+				ImGui::SameLine();
+				TooltipHelper
+				(
+					"(?)",
+					"Leaves Calibur's colored trail behind Nero during the air taunt."
+				);
+
+				if (ImGui::TreeNode("Air Taunt Tuning"))
+				{
+					ImGui::Text("");
+					ImGui::Text("Defaults are tuned. Change these at your own risk.");
+					ImGui::Text("");
+
+					ImGui::PushItemWidth(150);
+					if
+					(
+						GUI_Combo2
+						(
+							"Forward",
+							airTauntForwardNames,
+							activeConfig.neroAirTauntForward,
+							queuedConfig.neroAirTauntForward
+						)
+					)
+					{
+						NeroAirTaunt::SetForward(activeConfig.neroAirTauntForward);
+					}
+					ImGui::SameLine();
+					TooltipHelper
+					(
+						"(?)",
+						"How far forward Nero moves while rising."
+					);
+
+					if
+					(
+						GUI_Combo2
+						(
+							"Fall Arc",
+							airTauntForwardNames,
+							activeConfig.neroAirTauntFallArc,
+							queuedConfig.neroAirTauntFallArc
+						)
+					)
+					{
+						NeroAirTaunt::SetFallArc(activeConfig.neroAirTauntFallArc);
+					}
+					ImGui::SameLine();
+					TooltipHelper
+					(
+						"(?)",
+						"Inertia: Nero keeps moving forward as he falls after the taunt,\n"
+						"through attacks too, until he lands or enemy steps."
+					);
+
+					if
+					(
+						GUI_InputDefault2<float>
+						(
+							"Pose Frame",
+							activeConfig.neroAirTauntHoldFrame,
+							queuedConfig.neroAirTauntHoldFrame,
+							defaultConfig.neroAirTauntHoldFrame,
+							0.5f,
+							"%g"
+						)
+					)
+					{
+						NeroAirTaunt::SetHoldFrame(activeConfig.neroAirTauntHoldFrame);
+					}
+					ImGui::SameLine();
+					TooltipHelper
+					(
+						"(?)",
+						"The frame of the taunt animation Nero holds while sailing.\n"
+						"The kick is frames 10 to 13; after that he starts standing up."
+					);
+					ImGui::PopItemWidth();
+
+					ImGui::Text("");
+
+					if
+					(
+						GUI_Checkbox2
+						(
+							"Experimental: More Air Taunts",
+							activeConfig.neroAirTauntExperimental,
+							queuedConfig.neroAirTauntExperimental
+						)
+					)
+					{
+						NeroAirTaunt::SetExperimental(activeConfig.neroAirTauntExperimental, (activeConfig.neroAirTauntUses + 1));
+					}
+					ImGui::SameLine();
+					TooltipHelper
+					(
+						"(?)",
+						"For fun. Several air taunts per jump, and the game's own\n"
+						"enemy steps during attacks give them back too."
+					);
+
+					ImGui::BeginDisabled(!activeConfig.neroAirTauntExperimental);
+					ImGui::PushItemWidth(150);
+					if
+					(
+						GUI_Combo2
+						(
+							"Air Taunts Per Jump",
+							airTauntUsesNames,
+							activeConfig.neroAirTauntUses,
+							queuedConfig.neroAirTauntUses
+						)
+					)
+					{
+						NeroAirTaunt::SetExperimental(activeConfig.neroAirTauntExperimental, (activeConfig.neroAirTauntUses + 1));
+					}
+					ImGui::PopItemWidth();
+					ImGui::EndDisabled();
+
+					ImGui::Text("");
+					ImGui::TreePop();
+				}
+
+				ImGui::EndDisabled();
+			}
 
 			ImGui::Text("");
 			ImGui::TreePop();

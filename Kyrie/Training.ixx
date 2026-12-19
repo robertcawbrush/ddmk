@@ -621,6 +621,966 @@ export void Toggle(bool enable)
 
 namespaceEnd();
 
+
+
+// Nero Air Taunt Jump
+// DMC5's Ridin' High: a taunt in the air pushes Nero up like another jump,
+// and he can Exceed or cancel out of it.
+//
+// Nero's only taunt is move 0x2B, started by dmc4.exe+512340 from his action
+// check (vtable slot 0x360, dmc4.exe+511C60) on the ground only. That check
+// only runs when actor+2530 is 1 (dmc4.exe+4C8A74), which it isn't in a
+// normal jump, so the air taunt is started from slot 0x35C
+// (dmc4.exe+511120), which the player update calls every frame right after
+// the buttons are read (dmc4.exe+4C8A5A). Its update
+// (dmc4.exe+534C20, from the move switch at dmc4.exe+52B110, slot 0x390)
+// plays motion 0x30A. Part 0 zeroes the speeds (vertical speed actor+11F4,
+// gravity actor+1204). Parts 1 and 2 wait for motion events, part 3 sets
+// the taunt's own gravity and part 4 waits for vertical speed <= 0 and the
+// floor before part 5 ends the move, so it already copes with the air.
+//
+// Jumps set their speeds in dmc4.exe+4CDB10 from a table at actor+1BEC,
+// entry (row actor+1BF4 * 5 + column actor+1BF0), 0x24 bytes each: +0xC
+// vertical speed, +0x18 gravity. The boost reuses the entry of Nero's last
+// jump, so it rises like one.
+//
+// Cancel windows: actor+3874 + n*0x2C, n 0-3, 2 is open. Window 3 lets attack
+// table moves and Exceed (dmc4.exe+5170E6) through.
+// Enemy step calls slot 0x2AC (dmc4.exe+516D50) with reason 4.
+
+namespaceStart(NeroAirTaunt);
+
+constexpr uint32 tauntButton   = 8;
+constexpr uint32 tauntMove     = 0x2B;
+constexpr uint32 attackBank    = 12;
+constexpr uint32 fallState     = 0xB;
+constexpr uint32 stepReason    = 4;
+// The sail: a slower, higher arc than a jump. Speed and gravity are the last
+// jump's scaled so the rise takes 2 times as long and goes 1.25 times as
+// high: time ratio a / b = 2, height ratio a^2 / b = 1.25. (4x was far too
+// long in game.)
+constexpr float  sailSpeedScale   = 0.625f;
+constexpr float  sailGravityScale = 0.3125f;
+// Sail down until falling this share of the start speed, then the normal fall.
+constexpr float  sailEndShare     = 0.75f;
+// The taunt animation (motion 0x30A) plays at normal speed up to holdFrame,
+// then holds there so the kick stays out and the stand-up never plays. In
+// game part 2 (motion event 2) came at frame 10, Nero still squatting, and
+// part 3 (the stand-up) at frame 13. Parts advance when the motion event
+// count (byte actor+2362) reaches the part number, so it is kept at 2 during
+// the sail and any frame can be held. The sprint drop kick on the ground is
+// the same move 0x2B (logged in game).
+constexpr float  maxHoldFrame     = 300.0f;
+constexpr uint8  maxEvents        = 2;
+constexpr float  animSpeed        = 1.0f;
+float            holdFrame        = 12.9f;
+constexpr uint32 maxFrames        = 900;
+constexpr new_size_t actorCount = 8;
+
+constexpr off_t startAttackOff  = 0x4CBC50;
+constexpr off_t frameUpdateOff  = 0x511120;
+constexpr off_t moveUpdateOff   = 0x52B110;
+constexpr off_t resetAirOff     = 0x516D50;
+// Nero's three vtables: 0xC78F48, 0xC79408, 0xC7A630.
+constexpr off_t frameUpdateSlots[]  = { 0xC792A4, 0xC79764, 0xC7A98C }; // + 0x35C
+constexpr off_t moveUpdateSlots[]   = { 0xC792D8, 0xC79798, 0xC7A9C0 }; // + 0x390
+constexpr off_t resetAirSlots[]     = { 0xC791F4, 0xC796B4, 0xC7A8DC }; // + 0x2AC
+
+struct ActorData
+{
+	byte8 * actor;
+	bool    active;
+	bool    boostPending;
+	uint32  uses;
+	uint32  frames;
+	uint32  fallingFrames;
+	float   speed;
+	float   gravity;
+	// The jump's own gravity, handed to the normal fall.
+	float   jumpGravity;
+	byte8 * lastMotion;
+	float   lastFrame;
+	// Height and vertical speed driven here (in game the taunt dropped
+	// Nero quickly when only actor+11F4 was set).
+	float   y;
+	float   vy;
+	float   startY;
+	float   yaw;
+	// The whole position is set here every update so the taunt's own root
+	// motion can't shake the arc (it looked jagged in game).
+	float   x;
+	float   z;
+	// Inertia: forward speed kept after the fall starts, until landing or an
+	// enemy step. The fall state itself dropped Nero straight down in game.
+	bool    drifting;
+};
+
+ActorData actors[actorCount] = {};
+bool enabled = false;
+uint32 usesPerAir = 1;
+// Experimental: the game's own enemy steps also give air taunts back.
+bool anyStepResets = false;
+// Air taunt sound and trail, defined further down.
+void SpawnTrail(byte8 * actor);
+void EndTrail(byte8 * actor);
+extern bool trailEnabled;
+extern bool soundEnabled;
+extern bool soundTest;
+void PlayGameSound(byte8 * actor);
+constexpr uint32 jumpButton = 4;
+// Forward speed along Nero's facing, same units as actor+2400.
+float forwardSpeed = 12.0f;
+// Forward speed kept through the fall after the taunt.
+float fallSpeed = 12.0f;
+
+// sin and cos without the C runtime (good to ~1e-6 on [-pi, pi]).
+void SinCos(float angle, float & sine, float & cosine)
+{
+	constexpr float pi    = 3.14159265f;
+	constexpr float twoPi = 6.28318531f;
+
+	for_all(index, 8)
+	{
+		if (angle > pi)
+		{
+			angle -= twoPi;
+		}
+		else if (angle < -pi)
+		{
+			angle += twoPi;
+		}
+	}
+
+	auto Series = [](float x, bool cosineSeries)
+	{
+		float x2   = (x * x);
+		float term = cosineSeries ? 1.0f : x;
+		float sum  = term;
+		uint32 n   = cosineSeries ? 0 : 1;
+		for_all(index, 10)
+		{
+			term *= (-x2 / static_cast<float>((n + 1) * (n + 2)));
+			n    += 2;
+			sum  += term;
+		}
+
+		return sum;
+	};
+
+	sine   = Series(angle, false);
+	cosine = Series(angle, true);
+}
+
+typedef void(__cdecl * StartAttack_t)(byte8 * actor, uint32 move);
+StartAttack_t StartAttack = 0;
+
+template <typename T>
+T & Field(byte8 * addr, off_t off)
+{
+	return *reinterpret_cast<T *>(addr + off);
+}
+
+ActorData * FindActor(byte8 * actor, bool create)
+{
+	for_all(index, actorCount)
+	{
+		if (actors[index].actor == actor)
+		{
+			return &actors[index];
+		}
+	}
+
+	if (!create)
+	{
+		return 0;
+	}
+
+	for_all(index, actorCount)
+	{
+		if (!actors[index].actor)
+		{
+			actors[index] = {};
+			actors[index].actor = actor;
+
+			return &actors[index];
+		}
+	}
+
+	return 0;
+}
+
+bool ReadJump(byte8 * actor, uint32 row, uint32 column, float & speed, float & gravity)
+{
+	auto table = Field<byte8 *>(actor, 0x1BEC);
+	if
+	(
+		!table ||
+		(row > 0x40) ||
+		(column > 4)
+	)
+	{
+		return false;
+	}
+
+	auto entry = (table + (((row * 5) + column) * 0x24));
+
+	speed   = Field<float>(entry, 0xC);
+	gravity = Field<float>(entry, 0x18);
+
+	return
+	(
+		(speed > 0.0f) &&
+		(speed < 1000.0f) &&
+		(gravity < 0.0f) &&
+		(gravity > -1000.0f)
+	);
+}
+
+bool InTaunt(byte8 * actor)
+{
+	return
+	(
+		(Field<uint32>(actor, 0x1A14) == attackBank) &&
+		(Field<uint32>(actor, 0x1A74) == tauntMove)
+	);
+}
+
+// Hand the arc back to the game: fall state with the arc's vertical speed,
+// gravity and forward speed (in game, falling with them left at 0 kept Nero
+// frozen in the air).
+void Fall(byte8 * actor, ActorData & data)
+{
+	data.active = false;
+
+	EndTrail(actor);
+
+	auto Carry = [&]()
+	{
+		Field<float>(actor, 0x11F4) = data.vy;
+		// Same gravity as the sail so the fall continues the same arc (the
+		// jump's own, 3 times heavier, made a sharp bend in game).
+		Field<float>(actor, 0x1204) = data.gravity;
+		Field<float>(actor, 0x2400) = forwardSpeed;
+		Field<float>(actor, 0x2408) = data.yaw;
+	};
+
+	Carry();
+
+	auto vtable = Field<byte8 *>(actor, 0);
+	auto SetState = *reinterpret_cast<void(__thiscall **)(byte8 *, uint32)>(vtable + 0x234);
+	SetState(actor, fallState);
+
+	Carry();
+
+	auto & flags = Field<uint32>(actor, 0x1A64);
+	flags = ((flags & ~1u) | 2u);
+
+	data.drifting = (fallSpeed > 0.0f);
+}
+
+// Each frame after the taunt: keep moving forward until Nero lands.
+void Drift(byte8 * actor, ActorData & data)
+{
+	if (!data.drifting)
+	{
+		return;
+	}
+
+	if (Field<uint32>(actor, 0x1A64) & 1)
+	{
+		data.drifting = false;
+
+		return;
+	}
+
+	auto dt = Field<float>(actor, 0x1C);
+	if
+	(
+		!(dt > 0.0f) ||
+		(dt > 4.0f)
+	)
+	{
+		dt = 1.0f;
+	}
+
+	float sine   = 0;
+	float cosine = 0;
+	SinCos(data.yaw, sine, cosine);
+
+	Field<float>(actor, 0x40) += (sine   * fallSpeed * dt);
+	Field<float>(actor, 0x48) += (cosine * fallSpeed * dt);
+}
+
+bool TryStart(byte8 * actor)
+{
+	if (Field<uint32>(actor, 0x19AC) != CHARACTER::NERO)
+	{
+		return false;
+	}
+
+	auto flags = Field<uint32>(actor, 0x1A64);
+
+	// Landed: uses come back.
+	if (flags & 1)
+	{
+		auto data = FindActor(actor, false);
+		if (data)
+		{
+			data->uses = 0;
+		}
+	}
+
+	if (!(Field<uint32>(actor, 0x1924) & tauntButton))
+	{
+		return false;
+	}
+
+	auto Refuse = [](const char *)
+	{
+		return false;
+	};
+
+	if
+	(
+		!(flags & 2) ||
+		(flags & 1) ||
+		(flags & 0x40)
+	)
+	{
+		return Refuse("not in the air");
+	}
+
+	// During an attack only when its melee cancel window is open (also lets
+	// a taunt chain from our own taunt once the window is opened below).
+	if
+	(
+		(flags & 4) &&
+		(Field<uint32>(actor, (0x3874 + (3 * 0x2C))) != 2)
+	)
+	{
+		return Refuse("attack window closed");
+	}
+
+	// Same checks as the ground taunt (dmc4.exe+512340).
+	{
+		auto vtable = Field<byte8 *>(actor, 0);
+		auto IsMoveUnlocked = *reinterpret_cast<bool(__thiscall **)(byte8 *, uint32)>(vtable + 0x1CC);
+		if (!IsMoveUnlocked(actor, tauntMove))
+		{
+			return Refuse("taunt locked");
+		}
+	}
+
+	// The ground taunt also needs byte actor+2FB0 == 1; it reads 0 in the
+	// air (in game), so it is left out here.
+
+	auto data = FindActor(actor, true);
+	if
+	(
+		!data ||
+		(data->uses >= usesPerAir)
+	)
+	{
+		return Refuse("no uses left");
+	}
+
+	float speed   = 0;
+	float gravity = 0;
+
+	if
+	(
+		!ReadJump(actor, Field<uint32>(actor, 0x1BF4), Field<uint32>(actor, 0x1BF0), speed, gravity) &&
+		!ReadJump(actor, 0, 0, speed, gravity)
+	)
+	{
+		Log
+		(
+			"NeroAirTaunt: no jump speed (table %p row %u column %u).",
+			Field<byte8 *>(actor, 0x1BEC),
+			Field<uint32>(actor, 0x1BF4),
+			Field<uint32>(actor, 0x1BF0)
+		);
+
+		return false;
+	}
+
+	data->uses++;
+	data->drifting      = false;
+	data->active        = true;
+	data->boostPending  = true;
+	data->frames        = 0;
+	data->fallingFrames = 0;
+	data->speed         = (speed   * sailSpeedScale);
+	data->gravity       = (gravity * sailGravityScale);
+	data->jumpGravity   = gravity;
+	data->lastMotion    = 0;
+
+	Log
+	(
+		"NeroAirTaunt: start, row %u column %u speed %g gravity %g, use %u of %u.",
+		Field<uint32>(actor, 0x1BF4),
+		Field<uint32>(actor, 0x1BF0),
+		speed,
+		gravity,
+		data->uses,
+		usesPerAir
+	);
+
+	StartAttack(actor, tauntMove);
+
+	Field<uint32>(actor, 0x1924) &= ~tauntButton;
+
+	if (soundEnabled)
+	{
+		PlayGameSound(actor);
+	}
+
+	if (trailEnabled)
+	{
+		SpawnTrail(actor);
+	}
+
+	return true;
+}
+
+void __fastcall FrameUpdate(byte8 * actor, void *)
+{
+	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + frameUpdateOff)(actor);
+
+	if (!enabled)
+	{
+		return;
+	}
+
+	if
+	(
+		soundTest &&
+		(Field<uint32>(actor, 0x19AC) == CHARACTER::NERO)
+	)
+	{
+		soundTest = false;
+
+		PlayGameSound(actor);
+	}
+
+	// Hold the arc's position between move updates too.
+	auto data = FindActor(actor, false);
+	if
+	(
+		data &&
+		data->active &&
+		!data->boostPending &&
+		InTaunt(actor)
+	)
+	{
+		Field<float>(actor, 0x40) = data->x;
+		Field<float>(actor, 0x44) = data->y;
+		Field<float>(actor, 0x48) = data->z;
+	}
+	else if (data)
+	{
+		Drift(actor, *data);
+	}
+
+	TryStart(actor);
+}
+
+void Update(byte8 * actor)
+{
+	auto data = FindActor(actor, false);
+	if
+	(
+		!data ||
+		!data->active
+	)
+	{
+		return;
+	}
+
+	if (!InTaunt(actor))
+	{
+		data->active = false;
+
+		EndTrail(actor);
+
+		return;
+	}
+
+	// Landed during the taunt: the game finishes it on the ground.
+	if (Field<uint32>(actor, 0x1A64) & 1)
+	{
+		data->active = false;
+		data->uses   = 0;
+
+		EndTrail(actor);
+
+		return;
+	}
+
+	data->frames++;
+
+	auto part = Field<uint32>(actor, 0x1A18);
+
+
+	// Part 0 zeroed the speeds on this update; now push up.
+	if
+	(
+		data->boostPending &&
+		(part >= 1)
+	)
+	{
+		data->boostPending = false;
+
+		data->x      = Field<float>(actor, 0x40);
+		data->y      = Field<float>(actor, 0x44);
+		data->z      = Field<float>(actor, 0x48);
+		data->startY = data->y;
+		data->vy     = data->speed;
+		// Facing (actor+1C48, as dmc4.exe+4CB7B8 copies it to the move
+		// direction actor+2408).
+		data->yaw    = Field<float>(actor, 0x1C48);
+	}
+
+	if (data->boostPending)
+	{
+		return;
+	}
+
+	// Move Nero along the jump arc here and keep the game's own vertical
+	// speed and gravity at 0. Also no taunt slide and no floor pull
+	// (dmc4.exe+4C8B92). actor+1C is the update's time step.
+	{
+		auto dt = Field<float>(actor, 0x1C);
+		if
+		(
+			!(dt > 0.0f) ||
+			(dt > 4.0f)
+		)
+		{
+			dt = 1.0f;
+		}
+
+		data->y  += (data->vy * dt);
+		data->vy += (data->gravity * dt);
+
+		// Forward along the facing: x by sin, z by cos (dmc4.exe+4CDB80).
+		if (forwardSpeed > 0.0f)
+		{
+			float sine   = 0;
+			float cosine = 0;
+			SinCos(data->yaw, sine, cosine);
+
+			data->x += (sine   * forwardSpeed * dt);
+			data->z += (cosine * forwardSpeed * dt);
+		}
+
+		Field<float>(actor, 0x40) = data->x;
+		Field<float>(actor, 0x44) = data->y;
+		Field<float>(actor, 0x48) = data->z;
+
+		Field<float>(actor, 0x11F4) = 0.0f;
+		Field<float>(actor, 0x1204) = 0.0f;
+		Field<float>(actor, 0x2400) = 0.0f;
+		Field<uint32>(actor, 0x1A60) &= ~1u;
+	}
+
+	// Open every cancel window, melee (3) included for Exceed.
+	for_all(index, 4)
+	{
+		Field<uint32>(actor, (0x3874 + (index * 0x2C))) = 2;
+	}
+
+	// Slow the taunt animation, then hold the pose ([actor+301C]+4C is the
+	// motion frame).
+	{
+		auto motion = Field<byte8 *>(actor, 0x301C);
+		if (motion)
+		{
+			auto & frame = Field<float>(motion, 0x4C);
+
+			if
+			(
+				(motion == data->lastMotion) &&
+				(frame > data->lastFrame) &&
+				((frame - data->lastFrame) < 10.0f)
+			)
+			{
+				frame = (data->lastFrame + ((frame - data->lastFrame) * animSpeed));
+			}
+
+			// Hold the kick once part 1 has played motion 0x30A from the start.
+			if
+			(
+				(part >= 2) &&
+				(frame > holdFrame)
+			)
+			{
+				frame = holdFrame;
+			}
+
+			data->lastMotion = motion;
+			data->lastFrame  = frame;
+		}
+	}
+
+	if
+	(
+		(data->vy <= -(data->speed * sailEndShare)) ||
+		(part >= 3) ||
+		(data->frames >= maxFrames)
+	)
+	{
+		Log
+		(
+			"NeroAirTaunt: fall after %u updates, part %u, height %g above start.",
+			data->frames,
+			part,
+			(data->y - data->startY)
+		);
+
+		Fall(actor, *data);
+	}
+}
+
+void __fastcall MoveUpdate(byte8 * actor, void *)
+{
+	if (enabled)
+	{
+		auto data = FindActor(actor, false);
+		if
+		(
+			data &&
+			data->active &&
+			!data->boostPending &&
+			InTaunt(actor) &&
+			(Field<uint8>(actor, 0x2362) > maxEvents)
+		)
+		{
+			Field<uint8>(actor, 0x2362) = maxEvents;
+		}
+	}
+
+	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + moveUpdateOff)(actor);
+
+	if (enabled)
+	{
+		Update(actor);
+	}
+}
+
+void __fastcall ResetAir(byte8 * actor, void *, uint32 reason)
+{
+	// Only a step the player jumped for: the game also enemy-steps by itself
+	// during attacks when actor+3928 is set (dmc4.exe+53A3F1).
+	if
+	(
+		enabled &&
+		(reason == stepReason) &&
+		(
+			anyStepResets ||
+			(Field<uint32>(actor, 0x1924) & jumpButton)
+		)
+	)
+	{
+		auto data = FindActor(actor, false);
+		if (data)
+		{
+			data->uses = 0;
+		}
+	}
+
+	// Any enemy step ends the drift.
+	if
+	(
+		enabled &&
+		(reason == stepReason)
+	)
+	{
+		auto data = FindActor(actor, false);
+		if (data)
+		{
+			data->drifting = false;
+		}
+	}
+
+	reinterpret_cast<void(__thiscall *)(byte8 *, uint32)>(appBaseAddr + resetAirOff)(actor, reason);
+}
+
+// Off: one air taunt per jump, back on landing or a jumped enemy step.
+// On: uses (1 to 5) per jump, back on any enemy step.
+export void SetExperimental(bool enable, uint32 uses)
+{
+	anyStepResets = enable;
+	usesPerAir    = enable ? ((uses < 1) ? 1 : (uses > 5) ? 5 : uses) : 1;
+}
+
+constexpr float forwardSpeeds[] = { 0.0f, 6.0f, 12.0f, 18.0f, 36.0f };
+
+// Sound. Nero's code plays sounds with dmc4.exe+85DE20 (thiscall, ecx the
+// sound manager [dmc4.exe+F25390]; bank, id, actor, actor, joint (4),
+// callback dmc4.exe+18DF50, 0; ret 1C), e.g. dmc4.exe+524D86. Banks are
+// actor+2340, +2344 (most calls; in game ids 0-250 were gunshots, ricochets,
+// footsteps, metal, then Nero's voice lines) and +2348. +236C crashed the
+// game in a test, so it is left out. Calibur's own sound comes from its
+// animation, so the id is found by testing.
+constexpr off_t soundManagerOff  = 0xF25390;
+constexpr off_t playSoundOff     = 0x85DE20;
+constexpr off_t soundCallbackOff = 0x18DF50;
+constexpr off_t soundBankOffs[]  = { 0x2340, 0x2344, 0x2348 };
+
+// Found by testing in game: bank actor+2340, id 42 is the start of Calibur's
+// sound.
+bool   soundEnabled = true;
+uint32 soundBank    = 0;
+uint32 soundId      = 42;
+bool   soundTest    = false;
+
+void PlayGameSound(byte8 * actor)
+{
+	auto manager = *reinterpret_cast<byte8 **>(appBaseAddr + soundManagerOff);
+	auto bank    = Field<byte8 *>(actor, soundBankOffs[(soundBank < countof(soundBankOffs)) ? soundBank : 1]);
+	if
+	(
+		!manager ||
+		!bank
+	)
+	{
+		return;
+	}
+
+	typedef void(__thiscall * PlayGameSound_t)(byte8 *, byte8 *, uint32, byte8 *, byte8 *, uint32, void *, uint32);
+	auto func = reinterpret_cast<PlayGameSound_t>(appBaseAddr + playSoundOff);
+	func(manager, bank, soundId, actor, actor, 4, (appBaseAddr + soundCallbackOff), 0);
+}
+
+export void SetSound(bool enable)
+{
+	soundEnabled = enable;
+}
+
+// Trail. Calibur's first part (dmc4.exe+533FFB) spawns Nero effect 0x12,
+// the colored trail, with dmc4.exe+187540 (eax 1, edx effect; actor, -1,
+// -1, 0x14, actor; ret 14) and keeps it in the actor's effect list
+// (actor+320C, 0x80 entries of 0xC: object, 2, tag 5; if actor+380C < 0
+// it calls the object's slot 0x40 instead). Its next part removes tag 5
+// entries with the object's slot 0x70 (dmc4.exe+5341C0).
+constexpr off_t  spawnEffectOff = 0x187540;
+constexpr uint32 trailEffect    = 0x12;
+constexpr uint32 trailTag       = 5;
+
+bool trailEnabled = true;
+
+typedef byte8 *(__cdecl * SpawnEffect_t)(byte8 * actor, uint32 effect);
+SpawnEffect_t SpawnEffect = 0;
+
+void SpawnTrail(byte8 * actor)
+{
+	if (!SpawnEffect)
+	{
+		return;
+	}
+
+	auto effect = SpawnEffect(actor, trailEffect);
+	if (!effect)
+	{
+		return;
+	}
+
+	if (Field<int32>(actor, 0x380C) < 0)
+	{
+		auto vtable = Field<byte8 *>(effect, 0);
+		(*reinterpret_cast<void(__thiscall **)(byte8 *)>(vtable + 0x40))(effect);
+
+		return;
+	}
+
+	for_all(index, 0x80)
+	{
+		auto entry = (actor + 0x320C + (index * 0xC));
+		if (Field<byte8 *>(entry, 0))
+		{
+			continue;
+		}
+
+		Field<byte8 *>(entry, 0) = effect;
+		Field<uint32>(entry, 4)  = 2;
+		Field<uint32>(entry, 8)  = trailTag;
+
+		return;
+	}
+}
+
+void EndTrail(byte8 * actor)
+{
+	if (!trailEnabled)
+	{
+		return;
+	}
+
+	for_all(index, 0x80)
+	{
+		auto entry  = (actor + 0x320C + (index * 0xC));
+		auto effect = Field<byte8 *>(entry, 0);
+		if
+		(
+			!effect ||
+			(Field<uint32>(entry, 8) != trailTag)
+		)
+		{
+			continue;
+		}
+
+		auto vtable = Field<byte8 *>(effect, 0);
+		(*reinterpret_cast<void(__thiscall **)(byte8 *)>(vtable + 0x70))(effect);
+
+		Field<byte8 *>(entry, 0) = 0;
+	}
+}
+
+export void SetTrail(bool enable)
+{
+	trailEnabled = enable;
+}
+
+// Motion frame of the taunt the air pose holds at (test setting).
+export void SetHoldFrame(float frame)
+{
+	holdFrame = (frame < 1.0f) ? 1.0f : (frame > maxHoldFrame) ? maxHoldFrame : frame;
+}
+
+// 0 Off, 1 Short, 2 Medium, 3 Long, 4 Longer (twice Long).
+export void SetForward(uint32 index)
+{
+	forwardSpeed = forwardSpeeds[(index < countof(forwardSpeeds)) ? index : 2];
+}
+
+// Same steps, for the fall after the taunt.
+export void SetFallArc(uint32 index)
+{
+	fallSpeed = forwardSpeeds[(index < countof(forwardSpeeds)) ? index : 2];
+}
+
+export void Toggle(bool enable)
+{
+	LogFunction(enable);
+
+	static bool run = false;
+
+	if (!run)
+	{
+		constexpr byte8 sect0[] =
+		{
+			0x8B, 0x44, 0x24, 0x04,       // mov eax,[esp+04]
+			0x8B, 0x4C, 0x24, 0x08,       // mov ecx,[esp+08]
+			0x6A, 0xFF,                   // push -01
+			0xE8, 0x00, 0x00, 0x00, 0x00, // call dmc4.exe+4CBC50
+			0xC3,                         // ret
+		};
+
+		auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+		CopyMemory(func.sect0, sect0, sizeof(sect0));
+		WriteCall((func.sect0 + 0xA), (appBaseAddr + startAttackOff));
+
+		StartAttack = reinterpret_cast<StartAttack_t>(func.addr);
+
+		// cdecl (actor, effect) -> dmc4.exe+187540.
+		constexpr byte8 effectSect0[] =
+		{
+			0x8B, 0x4C, 0x24, 0x04,       // mov ecx,[esp+04]
+			0x8B, 0x54, 0x24, 0x08,       // mov edx,[esp+08]
+			0x51,                         // push ecx
+			0x6A, 0x14,                   // push 14
+			0x6A, 0xFF,                   // push -01
+			0x6A, 0xFF,                   // push -01
+			0x51,                         // push ecx
+			0xB8, 0x01, 0x00, 0x00, 0x00, // mov eax,00000001
+			0xE8, 0x00, 0x00, 0x00, 0x00, // call dmc4.exe+187540
+			0xC3,                         // ret
+		};
+
+		auto effectFunc = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(effectSect0));
+		CopyMemory(effectFunc.sect0, effectSect0, sizeof(effectSect0));
+		WriteCall((effectFunc.sect0 + 0x15), (appBaseAddr + spawnEffectOff));
+
+		SpawnEffect = reinterpret_cast<SpawnEffect_t>(effectFunc.addr);
+	}
+
+	enabled = enable;
+
+	if (!enable)
+	{
+		for_all(index, actorCount)
+		{
+			actors[index] = {};
+		}
+	}
+
+	constexpr new_size_t slotCount =
+	(
+		countof(frameUpdateSlots) +
+		countof(moveUpdateSlots) +
+		countof(resetAirSlots)
+	);
+	static bool slotOk[slotCount] = {};
+	new_size_t slotIndex = 0;
+
+	auto Slot = [&]
+	(
+		off_t slotOff,
+		off_t funcOff,
+		void * hook
+	)
+	{
+		auto addr = (appBaseAddr + slotOff);
+		auto & ok = slotOk[slotIndex++];
+
+		if (!run)
+		{
+			// Other exe builds have other addresses: leave them alone.
+			ok = (*reinterpret_cast<byte8 **>(addr) == (appBaseAddr + funcOff));
+			if (!ok)
+			{
+				Log("%s: slot %X does not hold %X, not patched.", FUNC_NAME, slotOff, funcOff);
+			}
+			else
+			{
+				backupHelper.Save(addr, 4);
+			}
+		}
+
+		if (!ok)
+		{
+			return;
+		}
+
+		if (enable)
+		{
+			Write<void *>(addr, hook);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
+		}
+	};
+
+	for_all(index, countof(frameUpdateSlots))
+	{
+		Slot(frameUpdateSlots[index], frameUpdateOff, FrameUpdate);
+	}
+	for_all(index, countof(moveUpdateSlots))
+	{
+		Slot(moveUpdateSlots[index], moveUpdateOff, MoveUpdate);
+	}
+	for_all(index, countof(resetAirSlots))
+	{
+		Slot(resetAirSlots[index], resetAirOff, ResetAir);
+	}
+
+	run = true;
+}
+
+namespaceEnd();
+
 // Dante's style switch (dmc4.exe+4D7240) picks Darkslayer (4) when the
 // pressed style button matches the current style. Turning the jne that guards
 // "mov [esi+00017518],4" into a jmp makes that press just reselect the same
