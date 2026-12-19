@@ -152,6 +152,12 @@ export struct Config
 	bool infiniteHitPoints   = false;
 	bool infiniteMagicPoints = (debug) ? true : false;
 	bool disableTimer        = false;
+	// Keeps Nero's Exceed gauge at 3.
+	bool maxExceed = false;
+	// Nero: air lock-on + back + melee does Split (DMC5) instead of forward.
+	bool neroDMCVSplit = false;
+	// Nero: Blue Rose charge level 2 keeps level 1's hit reaction (DMC5 Charge Shot).
+	bool neroChargeShot = false;
 	// Which styles switch to Darkslayer on double tap. All on is the game default.
 	// Trickster, Swordmaster, Gunslinger, Royalguard.
 	bool darkslayerDoubleTap[4] = { true, true, true, true };
@@ -445,6 +451,9 @@ void CreateMembers(Config & Prep_arg(config))
 	Create<bool >(member, "infiniteHitPoints"  , config.infiniteHitPoints  );
 	Create<bool >(member, "infiniteMagicPoints", config.infiniteMagicPoints);
 	Create<bool >(member, "disableTimer"       , config.disableTimer       );
+	Create<bool >(member, "maxExceed"          , config.maxExceed          );
+	Create<bool >(member, "neroDMCVSplit"      , config.neroDMCVSplit      );
+	Create<bool >(member, "neroChargeShot"     , config.neroChargeShot     );
 	CreateArray<bool, 4>(member, "darkslayerDoubleTap", config.darkslayerDoubleTap);
 	Create<bool >(member, "airTauntEcstasy"    , config.airTauntEcstasy    );
 	Create<bool >(member, "threeSkyStars"      , config.threeSkyStars      );
@@ -663,6 +672,9 @@ void ToJSON(Config & Prep_arg(config))
 	Set<bool >(member["infiniteHitPoints"  ], config.infiniteHitPoints  );
 	Set<bool >(member["infiniteMagicPoints"], config.infiniteMagicPoints);
 	Set<bool >(member["disableTimer"       ], config.disableTimer       );
+	Set<bool >(member["maxExceed"          ], config.maxExceed          );
+	Set<bool >(member["neroDMCVSplit"      ], config.neroDMCVSplit      );
+	Set<bool >(member["neroChargeShot"     ], config.neroChargeShot     );
 	SetArray<bool, 4>(member["darkslayerDoubleTap"], config.darkslayerDoubleTap);
 	Set<bool >(member["airTauntEcstasy"    ], config.airTauntEcstasy    );
 	Set<bool >(member["threeSkyStars"      ], config.threeSkyStars      );
@@ -873,6 +885,9 @@ void ToConfig(Config & Prep_arg(config))
 	config.infiniteHitPoints   = Get<bool >(member["infiniteHitPoints"  ]);
 	config.infiniteMagicPoints = Get<bool >(member["infiniteMagicPoints"]);
 	config.disableTimer        = Get<bool >(member["disableTimer"       ]);
+	config.maxExceed           = Get<bool >(member["maxExceed"          ]);
+	config.neroDMCVSplit       = Get<bool >(member["neroDMCVSplit"      ]);
+	config.neroChargeShot      = Get<bool >(member["neroChargeShot"     ]);
 	GetArray<bool, 4>(config.darkslayerDoubleTap, member["darkslayerDoubleTap"]);
 	config.airTauntEcstasy     = Get<bool >(member["airTauntEcstasy"    ]);
 	config.threeSkyStars       = Get<bool >(member["threeSkyStars"      ]);

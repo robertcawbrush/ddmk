@@ -285,6 +285,342 @@ export void ToggleDisableTimer(bool enable)
 	run = true;
 }
 
+// Nero DMCV Split
+// Nero's attack table (dmc4.exe+CCD820, set at dmc4.exe+50F020, 0x38-byte
+// entries) has two air Split entries keyed on command 9 (lock-on + forward +
+// melee, air variant). Command 0xA is the same with the stick back, and no
+// Nero air entry uses it, so pointing Split at 0xA makes lock-on + back +
+// melee Split (as in DMC5) and lock-on + forward + melee in the air falls
+// through to the normal air combo. Calibur (lock-on back then forward,
+// command 0x52) sits earlier in the table and is unchanged.
+constexpr off_t neroSplitCommandOffs[] =
+{
+	0xCCDCB8 + 0x10, // move 0x28
+	0xCCDCF0 + 0x10, // move 0x1B
+};
+
+export void ToggleNeroDMCVSplit(bool enable)
+{
+	LogFunction(enable);
+
+	static bool run = false;
+
+	for_all(index, countof(neroSplitCommandOffs))
+	{
+		auto addr = (appBaseAddr + neroSplitCommandOffs[index]);
+		constexpr new_size_t size = 4;
+
+		if (!run)
+		{
+			backupHelper.Save(addr, size);
+		}
+
+		if (enable)
+		{
+			Write<uint32>(addr, 0xA);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
+		}
+	}
+
+	run = true;
+}
+
+// Nero Charge Shot
+// Hits copy their attack status (0x6C bytes: name, +10 attack id, +18 attack
+// levels, +2C damage types, +50 blown angle) from the shooter's list
+// ([object+2AC], count +68, items +6C, item+C = status) at dmc4.exe+21C17C
+// and dmc4.exe+21C2D9. Attack ids 7, 8, 9 are Blue Rose charge shot levels
+// 1-3 and 0x10 is the level 3 bomb (dmc4_hook ATTACK_ID). Level 2's damage
+// type B is 3 (blown 2, the big knockback; level 1's is 2, blown). With this
+// on, level 2 hits use damage type B 0 (normal), so only level 3 knocks
+// enemies away. Damage and everything else stay level 2's.
+// Charge time: Nero's shot picks level 3 / 2 / 1 from the "reached" flags
+// (+D) of command 0x26 / 0x24 / 0x21 (dmc4.exe+515B61). Those are gun hold
+// commands of 420 / 240 / 60 frames. The command recognizer's hold step
+// (dmc4.exe+53BA61, edi actor, ecx progress entry, esi step, word +A =
+// frames) is hooked so for Nero level 1 never comes (frames above the
+// 10000 cap) and levels 2 / 3 need 135 / 270 frames (2.25 s / 4.5 s).
+namespaceStart(NeroChargeShot);
+
+constexpr off_t hookOffs[] =
+{
+	0x21C17C,
+	0x21C2D9,
+};
+
+constexpr byte8 hookBytes[] =
+{
+	0x8D, 0xB8, 0xC0, 0x00, 0x00, 0x00, // lea edi,[eax+000000C0]
+};
+
+constexpr off_t holdOff = 0x53BA61;
+
+constexpr byte8 holdBytes[] =
+{
+	0x0F, 0xB7, 0x46, 0x0A,       // movzx eax,word ptr [esi+0A]
+	0xF3, 0x0F, 0x10, 0x49, 0x10, // movss xmm1,[ecx+10]
+};
+
+constexpr off_t progressOff = 0x27B4;
+constexpr off_t progressSize = 0x14;
+constexpr uint32 chargeLv1Command = 0x21;
+constexpr uint32 chargeLv2Command = 0x24;
+constexpr uint32 chargeLv3Command = 0x26;
+constexpr uint32 chargeLv1Frames = 0xFFFF;
+constexpr uint32 chargeLv2Frames = 135;
+constexpr uint32 chargeLv3Frames = 270;
+
+constexpr uint32 statusSize = 0x6C;
+constexpr uint32 chargeShotLv2 = 8;
+
+constexpr off_t damageTypeBOff = 0x34;
+constexpr uint32 damageTypeNormal = 0;
+
+struct Copy
+{
+	byte8 * source;
+	byte8 data[statusSize];
+};
+
+constexpr new_size_t copyCount = 8;
+
+Copy copies[copyCount] = {};
+
+template <typename T>
+T & Field(byte8 * addr, off_t off)
+{
+	return *reinterpret_cast<T *>(addr + off);
+}
+
+// Returns the status the game copies into the hit.
+byte8 * __cdecl OnStatus
+(
+	byte8 * object,
+	byte8 * status
+)
+{
+	if
+	(
+		!object ||
+		!status ||
+		(Field<uint32>(status, 0x10) != chargeShotLv2)
+	)
+	{
+		return status;
+	}
+
+	Copy * copy = 0;
+
+	for_all(index, copyCount)
+	{
+		if (copies[index].source == status)
+		{
+			copy = &copies[index];
+
+			break;
+		}
+	}
+
+	bool fresh = false;
+
+	if (!copy)
+	{
+		for_all(index, copyCount)
+		{
+			if (!copies[index].source)
+			{
+				copy = &copies[index];
+				fresh = true;
+
+				break;
+			}
+		}
+	}
+
+	if (!copy)
+	{
+		return status;
+	}
+
+	copy->source = status;
+	CopyMemory(copy->data, status, statusSize);
+
+	Field<uint32>(copy->data, damageTypeBOff) = damageTypeNormal;
+
+	if (fresh)
+	{
+		Log
+		(
+			"NeroChargeShot: level 2 status %p damage type B %u -> %u.",
+			status,
+			Field<uint32>(status, damageTypeBOff),
+			damageTypeNormal
+		);
+	}
+
+	return copy->data;
+}
+
+// Frames the hold step needs.
+uint32 __cdecl OnHoldFrames
+(
+	byte8 * step,
+	byte8 * actor,
+	byte8 * entry
+)
+{
+	uint32 frames = Field<uint16>(step, 0xA);
+
+	if (Field<uint32>(actor, 0x19AC) != CHARACTER::NERO)
+	{
+		return frames;
+	}
+
+	if (entry == (actor + progressOff + (chargeLv1Command * progressSize)))
+	{
+		return chargeLv1Frames;
+	}
+
+	if (entry == (actor + progressOff + (chargeLv2Command * progressSize)))
+	{
+		return chargeLv2Frames;
+	}
+
+	if (entry == (actor + progressOff + (chargeLv3Command * progressSize)))
+	{
+		return chargeLv3Frames;
+	}
+
+	return frames;
+}
+
+bool Matches(byte8 * addr, const byte8 * bytes, new_size_t size)
+{
+	for_all(index, size)
+	{
+		if (addr[index] != bytes[index])
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+export void Toggle(bool enable)
+{
+	LogFunction(enable);
+
+	static bool run = false;
+	static bool ok = false;
+	static byte8 * hookFunc = 0;
+	static byte8 * holdFunc = 0;
+
+	if (!run)
+	{
+		ok = Matches((appBaseAddr + holdOff), holdBytes, sizeof(holdBytes));
+
+		for_all(index, countof(hookOffs))
+		{
+			if (!Matches((appBaseAddr + hookOffs[index]), hookBytes, sizeof(hookBytes)))
+			{
+				ok = false;
+			}
+		}
+
+		if (!ok)
+		{
+			Log("%s: unexpected bytes, not patched.", FUNC_NAME);
+		}
+		else
+		{
+			for_all(index, countof(hookOffs))
+			{
+				backupHelper.Save((appBaseAddr + hookOffs[index]), sizeof(hookBytes));
+			}
+
+			// eax hit, esi shooter, edx status (copied next with rep movsd).
+			constexpr byte8 sect0[] =
+			{
+				0x60,                               // pushad
+				0x52,                               // push edx
+				0x56,                               // push esi
+				0xE8, 0x00, 0x00, 0x00, 0x00,       // call OnStatus
+				0x83, 0xC4, 0x08,                   // add esp,08
+				0x89, 0x44, 0x24, 0x14,             // mov [esp+14],eax (saved edx)
+				0x61,                               // popad
+				0x8D, 0xB8, 0xC0, 0x00, 0x00, 0x00, // lea edi,[eax+000000C0]
+				0xC3,                               // ret
+			};
+
+			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+			CopyMemory(func.sect0, sect0, sizeof(sect0));
+			WriteCall((func.sect0 + 3), OnStatus);
+
+			hookFunc = func.addr;
+
+			backupHelper.Save((appBaseAddr + holdOff), sizeof(holdBytes));
+
+			// Replaces movzx eax,[esi+0A]; movss xmm1,[ecx+10].
+			constexpr byte8 holdSect0[] =
+			{
+				0x51,                         // push ecx
+				0x52,                         // push edx
+				0x51,                         // push ecx
+				0x57,                         // push edi
+				0x56,                         // push esi
+				0xE8, 0x00, 0x00, 0x00, 0x00, // call OnHoldFrames
+				0x83, 0xC4, 0x0C,             // add esp,0C
+				0x5A,                         // pop edx
+				0x59,                         // pop ecx
+				0xF3, 0x0F, 0x10, 0x49, 0x10, // movss xmm1,[ecx+10]
+				0xC3,                         // ret
+			};
+
+			auto holdFunction = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(holdSect0));
+			CopyMemory(holdFunction.sect0, holdSect0, sizeof(holdSect0));
+			WriteCall((holdFunction.sect0 + 5), OnHoldFrames);
+
+			holdFunc = holdFunction.addr;
+		}
+	}
+
+	run = true;
+
+	if (!ok)
+	{
+		return;
+	}
+
+	if (enable)
+	{
+		WriteCall((appBaseAddr + holdOff), holdFunc, 4);
+	}
+	else
+	{
+		backupHelper.Restore(appBaseAddr + holdOff);
+	}
+
+	for_all(index, countof(hookOffs))
+	{
+		auto addr = (appBaseAddr + hookOffs[index]);
+
+		if (enable)
+		{
+			WriteCall(addr, hookFunc, 1);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
+		}
+	}
+}
+
+namespaceEnd();
+
 // Dante's style switch (dmc4.exe+4D7240) picks Darkslayer (4) when the
 // pressed style button matches the current style. Turning the jne that guards
 // "mov [esi+00017518],4" into a jmp makes that press just reselect the same

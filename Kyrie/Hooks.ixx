@@ -46,8 +46,44 @@ namespaceEnd();
 
 namespaceStart(Hook::DXGI);
 
+// Main player actor: [dmc4.exe+F59F00]+24.
+byte8 * GetMainActor()
+{
+	auto mediator = *reinterpret_cast<byte8 **>(appBaseAddr + 0xF59F00);
+	if (!mediator)
+	{
+		return 0;
+	}
+
+	return *reinterpret_cast<byte8 **>(mediator + 0x24);
+}
+
+// Nero's Exceed object is at actor+F1C4 (vtable set at dmc4.exe+50EF59);
+// +4 (actor+F1C8) is the level, 0 to 3. dmc4.exe+518910 spends it.
+void UpdateMaxExceed()
+{
+	if (!activeConfig.maxExceed)
+	{
+		return;
+	}
+
+	auto actor = GetMainActor();
+	if
+	(
+		!actor ||
+		(*reinterpret_cast<uint32 *>(actor + 0x19AC) != CHARACTER::NERO)
+	)
+	{
+		return;
+	}
+
+	*reinterpret_cast<uint32 *>(actor + 0xF1C8) = 3;
+}
+
 void Present_Function()
 {
+	UpdateMaxExceed();
+
 	if (g_update3D)
 	{
 		g_update3D = false;

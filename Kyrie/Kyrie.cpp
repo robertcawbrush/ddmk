@@ -130,6 +130,12 @@ uint32 DllMain
 		ToggleDisableTimer(false);
 		ToggleDisableTimer(activeConfig.disableTimer);
 
+		ToggleNeroDMCVSplit(false);
+		ToggleNeroDMCVSplit(activeConfig.neroDMCVSplit);
+
+		NeroChargeShot::Toggle(false);
+		NeroChargeShot::Toggle(activeConfig.neroChargeShot);
+
 		UpdateDarkslayerDoubleTap(activeConfig.darkslayerDoubleTap);
 
 		AirTauntEcstasy::Toggle(false);

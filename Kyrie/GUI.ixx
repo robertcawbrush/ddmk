@@ -1926,6 +1926,80 @@ void System()
 
 #pragma endregion
 
+#pragma region Nero
+
+void NeroSection()
+{
+	if (ImGui::CollapsingHeader("Nero"))
+	{
+		ImGui::Text("");
+
+		if (GUI_ResetButton())
+		{
+			ResetConfig(neroDMCVSplit);
+			ToggleNeroDMCVSplit(activeConfig.neroDMCVSplit);
+
+			ResetConfig(neroChargeShot);
+			NeroChargeShot::Toggle(activeConfig.neroChargeShot);
+		}
+		ImGui::Text("");
+
+		if (ImGui::TreeNode("DMCV Changes"))
+		{
+			ImGui::Text("");
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Split On Back",
+					activeConfig.neroDMCVSplit,
+					queuedConfig.neroDMCVSplit
+				)
+			)
+			{
+				ToggleNeroDMCVSplit(activeConfig.neroDMCVSplit);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"In the air, lock-on + back + melee does Split, as in DMC5.\n"
+				"Lock-on + forward + melee in the air then does the normal air combo.\n"
+				"Calibur (lock-on, back then forward + melee) is unchanged."
+			);
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Charge Shot",
+					activeConfig.neroChargeShot,
+					queuedConfig.neroChargeShot
+				)
+			)
+			{
+				NeroChargeShot::Toggle(activeConfig.neroChargeShot);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"Blue Rose charge shot: the 1 second charge is gone, the big shot\n"
+				"takes 2.25 seconds and no longer knocks enemies away, and the red\n"
+				"max charge (bomb) takes 4.5 seconds and keeps its knockback."
+			);
+
+			ImGui::Text("");
+			ImGui::TreePop();
+		}
+
+		ImGui::Text("");
+	}
+}
+
+#pragma endregion
+
 #pragma region Dante
 
 const char * darkslayerDoubleTapNames[] =
@@ -2272,6 +2346,8 @@ void TrainingSection()
 
 			ResetConfig(disableTimer);
 			ToggleDisableTimer(activeConfig.disableTimer);
+
+			ResetConfig(maxExceed);
 		}
 		ImGui::Text("");
 
@@ -2315,6 +2391,19 @@ void TrainingSection()
 		{
 			ToggleDisableTimer(activeConfig.disableTimer);
 		}
+
+		GUI_Checkbox2
+		(
+			"Max Exceed",
+			activeConfig.maxExceed,
+			queuedConfig.maxExceed
+		);
+		ImGui::SameLine();
+		TooltipHelper
+		(
+			"(?)",
+			"Fills Nero's Exceed gauge to 3 and keeps it there."
+		);
 
 
 
@@ -2753,6 +2842,7 @@ void Main()
 		}
 
 		KeyBindings();
+		NeroSection();
 		Overlays();
 		SpeedSection();
 		System();
