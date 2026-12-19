@@ -1398,6 +1398,12 @@ namespaceEnd();
 // it the held melee bit is cleared, after it the floor bit is cleared and
 // Dante's height (actor+44) is held with no vertical speed (actor+11F4).
 //
+// The flurry's handler (dmc4.exe+4FAA90) plays motion 0x307 in part 0, then
+// part 1 waits for the wind-up: motion frame ([actor+301C]+4C) 31 and the
+// motion event byte actor+2362 >= 2 (set from the motion's event track at
+// dmc4.exe+4CC5D1). To start right in the kicks, on the first update the
+// motion frame is moved to the end of the wind-up and the event byte set.
+//
 // Notes from the Feather Combo tries (2026-12-19, in game):
 // - Hook / uppercut / overhead was 0x1B, Beast Uppercut 0x27, Shocking 0x25.
 //   Beast Uppercut was too slow. Straight 0x1A into body blow 0x1B worked but
@@ -1419,7 +1425,8 @@ constexpr uint32 fullHouseMove  = 0x20;
 constexpr uint32 flurryMove     = 0x1E;
 constexpr uint32 gilgameshId    = 5;
 constexpr uint32 attackBank     = 12;
-constexpr uint32 maxHoverFrames = 90;
+constexpr uint32 maxHoverFrames = 300;
+constexpr float  kickStartFrame = 30.0f;
 constexpr new_size_t actorCount = 8;
 
 constexpr off_t startAttackOff = 0x4CBC50;
@@ -1544,11 +1551,13 @@ void Update(byte8 * actor)
 	{
 		Log
 		(
-			"Air Flurry: frame %u move %X bank %u part %u flags %X/%X window %u y %g vy %g",
+			"Air Flurry: frame %u move %X bank %u part %u motion %g event %u flags %X/%X window %u y %g vy %g",
 			data->frames,
 			move,
 			Field<uint32>(actor, 0x1A14),
 			Field<uint32>(actor, 0x1A18),
+			Field<byte8 *>(actor, 0x301C) ? Field<float>(Field<byte8 *>(actor, 0x301C), 0x4C) : -1.0f,
+			Field<uint8 >(actor, 0x2362),
 			Field<uint32>(actor, 0x1A64),
 			Field<uint32>(actor, 0x1A60),
 			Field<uint32>(actor, (0x3874 + (3 * 0x2C))),
@@ -1567,6 +1576,30 @@ void Update(byte8 * actor)
 		*data = {};
 
 		return;
+	}
+
+	// Skip the wind-up.
+	if
+	(
+		(data->frames == 0) &&
+		(Field<uint32>(actor, 0x1A18) == 1)
+	)
+	{
+		auto motion = Field<byte8 *>(actor, 0x301C);
+		if (motion)
+		{
+			auto & motionFrame = Field<float>(motion, 0x4C);
+			if (motionFrame < kickStartFrame)
+			{
+				Log("Air Flurry: wind-up skipped, motion frame %g -> %g, event %u", motionFrame, kickStartFrame, Field<uint8>(actor, 0x2362));
+				motionFrame = kickStartFrame;
+			}
+		}
+
+		if (Field<uint8>(actor, 0x2362) < 2)
+		{
+			Field<uint8>(actor, 0x2362) = 2;
+		}
 	}
 
 	data->frames++;
