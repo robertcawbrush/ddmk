@@ -2329,6 +2329,9 @@ void DanteSection()
 
 			ResetConfig(airStinger);
 			AirStinger::Toggle(activeConfig.airStinger);
+
+			ResetConfig(gilgameshTrail);
+			GilgameshTrail::Toggle(activeConfig.gilgameshTrail);
 		}
 		ImGui::Text("");
 
@@ -2646,6 +2649,26 @@ void DanteSection()
 				"With Rebellion, lock-on + forward + melee in the air does a\n"
 				"Stinger, shorter than Vergil's. Once per jump; landing or a\n"
 				"jump gives it back."
+			);
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Gilgamesh Air Trail",
+					activeConfig.gilgameshTrail,
+					queuedConfig.gilgameshTrail
+				)
+			)
+			{
+				GilgameshTrail::Toggle(activeConfig.gilgameshTrail);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"Air Gilgamesh moves (Full House, Shock, Gilgamesh Air Move,\n"
+				"Kick Launcher) start with Sky Star's trail effect."
 			);
 
 			if (ImGui::TreeNode("Dante Move Tuning"))

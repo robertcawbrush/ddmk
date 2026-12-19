@@ -4437,3 +4437,254 @@ export void SetDistance(uint32 index)
 }
 
 namespaceEnd();
+
+
+
+namespaceStart(GilgameshTrail);
+
+// Sky Star (state 0x25, dmc4.exe+4EDFA0) part 0 spawns its trail effects from
+// dmc4.exe+4EE0D8 to dmc4.exe+4EE9D2, then plays its sound. Spawn() runs that
+// block in a copy of Sky Star's stack frame and returns at 4EE9D2, before the
+// sound.
+constexpr off_t effectsStartOff = 0x4EE0D8;
+constexpr off_t effectsEndOff   = 0x4EE9D2;
+constexpr byte8 effectsStartBytes[] =
+{
+	0x0F, 0x57, 0xC0, // xorps xmm0,xmm0
+};
+constexpr byte8 effectsEndBytes[] =
+{
+	0x8B, 0x86, 0x40, 0x23, 0x00, 0x00, // mov eax,[esi+2340]
+	0x8B, 0x0D,                         // mov ecx,[dmc4.exe+F25390]
+};
+constexpr new_size_t effectsEndSize = 12;
+
+constexpr uint32 gilgameshId = 5;
+constexpr uint32 attackBank  = 12;
+constexpr uint32 cooldown    = 10;
+constexpr new_size_t actorCount = 8;
+
+struct ActorData
+{
+	byte8 * actor;
+	bool    pending;
+	uint32  frames;
+};
+
+ActorData actors[actorCount] = {};
+bool  enabled   = false;
+bool  run       = false;
+bool  ok        = false;
+bool  installed = false;
+byte8 spawning  = 0;
+void(__cdecl * Spawn)(byte8 * actor) = 0;
+
+template <typename T>
+T & Field(byte8 * addr, off_t off)
+{
+	return *reinterpret_cast<T *>(addr + off);
+}
+
+ActorData * FindActor(byte8 * actor)
+{
+	for_all(index, actorCount)
+	{
+		if (actors[index].actor == actor)
+		{
+			return &actors[index];
+		}
+	}
+
+	return 0;
+}
+
+bool InAir(byte8 * actor)
+{
+	auto flags = Field<uint32>(actor, 0x1A64);
+
+	return
+	(
+		(flags & 2) &&
+		!(flags & 1)
+	);
+}
+
+void Install(bool enable)
+{
+	auto endAddr = (appBaseAddr + effectsEndOff);
+
+	if (!run)
+	{
+		run = true;
+
+		ok =
+		(
+			DanteHooks::Matches((appBaseAddr + effectsStartOff), effectsStartBytes, sizeof(effectsStartBytes)) &&
+			DanteHooks::Matches(endAddr, effectsEndBytes, sizeof(effectsEndBytes))
+		);
+		if (!ok)
+		{
+			Log("GilgameshTrail: unexpected bytes, not patched.");
+
+			return;
+		}
+
+		backupHelper.Save(endAddr, effectsEndSize);
+
+		auto flagAddr = reinterpret_cast<uint32>(&spawning);
+
+		// Jumped to from dmc4.exe+4EE9D2. Sky Star goes on as before; a
+		// Spawn() call leaves Sky Star's frame and returns to its caller.
+		{
+			constexpr byte8 sect0[] =
+			{
+				0x80, 0x3D, 0x00, 0x00, 0x00, 0x00, 0x00, // cmp byte ptr [spawning],00
+				0x75, 0x11,                               // jne exit
+				0x90, 0x90, 0x90, 0x90, 0x90, 0x90,       // replaced bytes (12)
+				0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+				0xE9, 0x00, 0x00, 0x00, 0x00,             // jmp dmc4.exe+4EE9DE
+				// exit:
+				0xC6, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, // mov byte ptr [spawning],00
+				0x5F,                                     // pop edi
+				0x5E,                                     // pop esi
+				0x5B,                                     // pop ebx
+				0x8B, 0xE5,                               // mov esp,ebp
+				0x5D,                                     // pop ebp
+				0xC3,                                     // ret
+			};
+
+			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+			CopyMemory(func.sect0, sect0, sizeof(sect0));
+			*reinterpret_cast<uint32 *>(func.sect0 + 2) = flagAddr;
+			CopyMemory((func.sect0 + 9), endAddr, effectsEndSize);
+			WriteJump((func.sect0 + 0x15), (endAddr + effectsEndSize));
+			*reinterpret_cast<uint32 *>(func.sect0 + 0x1C) = flagAddr;
+
+			WriteJump(endAddr, func.addr, (effectsEndSize - 5));
+		}
+
+		// cdecl (actor): builds Sky Star's frame and runs its effect block.
+		{
+			constexpr byte8 sect0[] =
+			{
+				0x55,                                     // push ebp
+				0x8B, 0xEC,                               // mov ebp,esp
+				0x83, 0xE4, 0xF0,                         // and esp,-10
+				0x83, 0xEC, 0x74,                         // sub esp,74
+				0x53,                                     // push ebx
+				0x56,                                     // push esi
+				0x57,                                     // push edi
+				0x8B, 0x75, 0x08,                         // mov esi,[ebp+08]
+				0x33, 0xDB,                               // xor ebx,ebx
+				0xC6, 0x05, 0x00, 0x00, 0x00, 0x00, 0x01, // mov byte ptr [spawning],01
+				0xE9, 0x00, 0x00, 0x00, 0x00,             // jmp dmc4.exe+4EE0D8
+			};
+
+			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+			CopyMemory(func.sect0, sect0, sizeof(sect0));
+			*reinterpret_cast<uint32 *>(func.sect0 + 0x13) = flagAddr;
+			WriteJump((func.sect0 + 0x18), (appBaseAddr + effectsStartOff));
+
+			Spawn = reinterpret_cast<void(__cdecl *)(byte8 *)>(func.addr);
+		}
+
+		installed = true;
+	}
+
+	// The hook only acts during Spawn(), so it stays in once written.
+	(void)enable;
+}
+
+uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
+{
+	if
+	(
+		enabled &&
+		(Field<uint32>(actor, 0x19AC) == CHARACTER::DANTE) &&
+		(Field<uint32>(actor, 0x23A4) == gilgameshId) &&
+		InAir(actor)
+	)
+	{
+		auto data = FindActor(actor);
+		if (!data)
+		{
+			data = FindActor(0);
+			if (data)
+			{
+				*data = {};
+				data->actor  = actor;
+				data->frames = cooldown;
+			}
+		}
+
+		if (data)
+		{
+			data->pending = true;
+		}
+	}
+
+	return move;
+}
+
+void __cdecl PostUpdate(byte8 * actor)
+{
+	auto data = enabled ? FindActor(actor) : 0;
+	if (!data)
+	{
+		return;
+	}
+
+	if (data->frames < cooldown)
+	{
+		data->frames++;
+	}
+
+	if (!data->pending)
+	{
+		return;
+	}
+
+	data->pending = false;
+
+	if
+	(
+		!ok ||
+		!Spawn ||
+		(data->frames < cooldown) ||
+		(Field<uint32>(actor, 0x1A14) != attackBank) ||
+		(Field<uint32>(actor, 0x23A4) != gilgameshId)
+	)
+	{
+		return;
+	}
+
+	data->frames = 0;
+
+	Log("GilgameshTrail: move %X", Field<uint32>(actor, 0x1A74));
+
+	Spawn(actor);
+}
+
+export void Toggle(bool enable)
+{
+	LogFunction(enable);
+
+	enabled = enable;
+
+	if (!enable)
+	{
+		for_all(index, actorCount)
+		{
+			actors[index] = {};
+		}
+	}
+	else
+	{
+		Install(true);
+	}
+
+	DanteHooks::SetStart(OnStartAttack, enable);
+	DanteHooks::SetMoveUpdate(0, PostUpdate, enable);
+}
+
+namespaceEnd();

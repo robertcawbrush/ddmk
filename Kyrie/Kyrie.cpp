@@ -178,6 +178,9 @@ uint32 DllMain
 		AirStinger::Toggle(false);
 		AirStinger::Toggle(activeConfig.airStinger);
 
+		GilgameshTrail::Toggle(false);
+		GilgameshTrail::Toggle(activeConfig.gilgameshTrail);
+
 
 
 		Event::Toggle(false);

@@ -210,6 +210,8 @@ export struct Config
 	bool airStinger = false;
 	// Air Stinger distance: 0 Short, 1 Medium, 2 Long.
 	uint32 airStingerDistance = 1;
+	// Sky Star's trail effect on air Gilgamesh moves.
+	bool gilgameshTrail = false;
 
 
 
@@ -510,6 +512,7 @@ void CreateMembers(Config & Prep_arg(config))
 	Create<float>(member, "kickLauncherStartFrame", config.kickLauncherStartFrame);
 	Create<bool >(member, "airStinger"         , config.airStinger         );
 	Create<uint32>(member, "airStingerDistance", config.airStingerDistance );
+	Create<bool >(member, "gilgameshTrail"     , config.gilgameshTrail     );
 	Create<float>(member, "globalScale"        , config.globalScale        );
 
 	CreateArray<bool, countof(filterHelpers)>(member, "disableFilters", config.disableFilters);
@@ -746,6 +749,7 @@ void ToJSON(Config & Prep_arg(config))
 	Set<float>(member["kickLauncherStartFrame"], config.kickLauncherStartFrame);
 	Set<bool >(member["airStinger"         ], config.airStinger         );
 	Set<uint32>(member["airStingerDistance"], config.airStingerDistance );
+	Set<bool >(member["gilgameshTrail"     ], config.gilgameshTrail     );
 	Set<float>(member["globalScale"        ], config.globalScale        );
 
 	SetArray<bool, countof(filterHelpers)>(member["disableFilters"], config.disableFilters);
@@ -974,6 +978,7 @@ void ToConfig(Config & Prep_arg(config))
 	config.kickLauncherStartFrame = Get<float>(member["kickLauncherStartFrame"]);
 	config.airStinger          = Get<bool >(member["airStinger"         ]);
 	config.airStingerDistance  = Get<uint32>(member["airStingerDistance"]);
+	config.gilgameshTrail      = Get<bool >(member["gilgameshTrail"     ]);
 	config.globalScale         = Get<float>(member["globalScale"        ]);
 
 	GetArray<bool, countof(filterHelpers)>(config.disableFilters, member["disableFilters"]);
