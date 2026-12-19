@@ -673,7 +673,7 @@ constexpr float  sailEndShare     = 0.75f;
 constexpr float  maxHoldFrame     = 300.0f;
 constexpr uint8  maxEvents        = 2;
 constexpr float  animSpeed        = 1.0f;
-float            holdFrame        = 12.0f;
+float            holdFrame        = 12.9f;
 constexpr uint32 maxFrames        = 900;
 constexpr new_size_t actorCount = 8;
 
@@ -935,17 +935,8 @@ bool TryStart(byte8 * actor)
 		return false;
 	}
 
-	auto Refuse = [&](const char * reason)
+	auto Refuse = [](const char *)
 	{
-		Log
-		(
-			"NeroAirTaunt: taunt refused (%s), flags %X bank %u move %u.",
-			reason,
-			flags,
-			Field<uint32>(actor, 0x1A14),
-			Field<uint32>(actor, 0x1A74)
-		);
-
 		return false;
 	};
 
@@ -1061,31 +1052,6 @@ void __fastcall FrameUpdate(byte8 * actor, void *)
 		return;
 	}
 
-	// Test aid: log Nero's attack moves as they start, to find the sprint
-	// taunt (drop kick).
-	if (Field<uint32>(actor, 0x19AC) == CHARACTER::NERO)
-	{
-		static uint32 lastBank = 0;
-		static uint32 lastMove = 0;
-
-		auto bank = Field<uint32>(actor, 0x1A14);
-		auto move = Field<uint32>(actor, 0x1A74);
-		if
-		(
-			(bank != lastBank) ||
-			(move != lastMove)
-		)
-		{
-			lastBank = bank;
-			lastMove = move;
-
-			if (bank == attackBank)
-			{
-				Log("NeroAirTaunt: move %X starts (flags %X).", move, Field<uint32>(actor, 0x1A64));
-			}
-		}
-	}
-
 	if
 	(
 		soundTest &&
@@ -1155,33 +1121,6 @@ void Update(byte8 * actor)
 
 	auto part = Field<uint32>(actor, 0x1A18);
 
-	// Find the drop kick's full extension: log the motion frame as each part
-	// starts.
-	{
-		static uint32 loggedPart = 0xFFFFFFFF;
-		if (data->frames == 1)
-		{
-			loggedPart = 0xFFFFFFFF;
-		}
-
-		auto motion = Field<byte8 *>(actor, 0x301C);
-		if
-		(
-			motion &&
-			(part != loggedPart)
-		)
-		{
-			loggedPart = part;
-
-			Log
-			(
-				"NeroAirTaunt: part %u at motion frame %g (update %u).",
-				part,
-				Field<float>(motion, 0x4C),
-				data->frames
-			);
-		}
-	}
 
 	// Part 0 zeroed the speeds on this update; now push up.
 	if
@@ -1408,8 +1347,6 @@ void PlayGameSound(byte8 * actor)
 	{
 		return;
 	}
-
-	Log("NeroAirTaunt: sound bank %u id %X.", soundBank, soundId);
 
 	typedef void(__thiscall * PlayGameSound_t)(byte8 *, byte8 *, uint32, byte8 *, byte8 *, uint32, void *, uint32);
 	auto func = reinterpret_cast<PlayGameSound_t>(appBaseAddr + playSoundOff);

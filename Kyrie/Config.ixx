@@ -166,9 +166,9 @@ export struct Config
 	bool neroAirTaunt = false;
 	// Forward speed kept through the fall after the air taunt (inertia), same
 	// steps as neroAirTauntForward.
-	uint32 neroAirTauntFallArc = 3;
+	uint32 neroAirTauntFallArc = 2;
 	// Test: motion frame the air taunt pose holds at.
-	float neroAirTauntHoldFrame = 12.0f;
+	float neroAirTauntHoldFrame = 12.9f;
 	// Plays the start of Calibur's sound (bank actor+2340, id 42) on the air taunt.
 	bool   neroAirTauntSound     = true;
 	// Calibur's colored trail (Nero effect 0x12) during the air taunt.
@@ -178,7 +178,7 @@ export struct Config
 	bool neroAirTauntExperimental = false;
 	uint32 neroAirTauntUses = 4;
 	// Air taunt forward movement: 0 Off, 1 Short, 2 Medium, 3 Long, 4 Longer.
-	uint32 neroAirTauntForward = 3;
+	uint32 neroAirTauntForward = 2;
 	// Which styles switch to Darkslayer on double tap. All on is the game default.
 	// Trickster, Swordmaster, Gunslinger, Royalguard.
 	bool darkslayerDoubleTap[4] = { true, true, true, true };
