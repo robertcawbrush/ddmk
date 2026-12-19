@@ -133,8 +133,8 @@ uint32 DllMain
 		ToggleNeroDMCVSplit(false);
 		ToggleNeroDMCVSplit(activeConfig.neroDMCVSplit);
 
-		NeroColorUp::Toggle(false);
-		NeroColorUp::Toggle(activeConfig.neroColorUp);
+		NeroChargeShot::Toggle(false);
+		NeroChargeShot::Toggle(activeConfig.neroChargeShot);
 
 		UpdateDarkslayerDoubleTap(activeConfig.darkslayerDoubleTap);
 

@@ -1939,8 +1939,8 @@ void NeroSection()
 			ResetConfig(neroDMCVSplit);
 			ToggleNeroDMCVSplit(activeConfig.neroDMCVSplit);
 
-			ResetConfig(neroColorUp);
-			NeroColorUp::Toggle(activeConfig.neroColorUp);
+			ResetConfig(neroChargeShot);
+			NeroChargeShot::Toggle(activeConfig.neroChargeShot);
 		}
 		ImGui::Text("");
 
@@ -1973,13 +1973,13 @@ void NeroSection()
 			(
 				GUI_Checkbox2
 				(
-					"Color Up",
-					activeConfig.neroColorUp,
-					queuedConfig.neroColorUp
+					"Charge Shot",
+					activeConfig.neroChargeShot,
+					queuedConfig.neroChargeShot
 				)
 			)
 			{
-				NeroColorUp::Toggle(activeConfig.neroColorUp);
+				NeroChargeShot::Toggle(activeConfig.neroChargeShot);
 			}
 			ImGui::SameLine();
 			TooltipHelper

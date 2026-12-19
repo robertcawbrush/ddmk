@@ -328,7 +328,7 @@ export void ToggleNeroDMCVSplit(bool enable)
 	run = true;
 }
 
-// Nero Color Up
+// Nero Charge Shot
 // Hits copy their attack status (0x6C bytes: name, +10 attack id, +18 attack
 // levels, +2C damage types, +50 blown angle) from the shooter's list
 // ([object+2AC], count +68, items +6C, item+C = status) at dmc4.exe+21C17C
@@ -342,7 +342,7 @@ export void ToggleNeroDMCVSplit(bool enable)
 // commands of 420 / 240 / 60 frames. The command recognizer's hold step
 // (dmc4.exe+53BA61, edi actor, ecx progress entry, esi step, word +A =
 // frames) is hooked so for Nero they need 180 / 360 frames (3 s / 6 s).
-namespaceStart(NeroColorUp);
+namespaceStart(NeroChargeShot);
 
 constexpr off_t hookOffs[] =
 {
@@ -462,7 +462,7 @@ byte8 * __cdecl OnStatus
 		if (!logged)
 		{
 			logged = true;
-			Log("NeroColorUp: no level 1 status next to level 2, left as is.");
+			Log("NeroChargeShot: no level 1 status next to level 2, left as is.");
 		}
 
 		return status;
@@ -513,7 +513,7 @@ byte8 * __cdecl OnStatus
 	{
 		Log
 		(
-			"NeroColorUp: level 2 status %p takes level 1 reaction "
+			"NeroChargeShot: level 2 status %p takes level 1 reaction "
 			"(damage type %u/%u/%u -> %u/%u/%u, attack level %u -> %u).",
 			status,
 			Field<uint32>(status, 0x2C),
