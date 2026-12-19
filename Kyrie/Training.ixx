@@ -1413,6 +1413,12 @@ constexpr uint32 maxHookFrames  = 45;
 constexpr new_size_t actorCount = 8;
 
 constexpr off_t startAttackOff = 0x4CBC50;
+constexpr off_t setStateOff    = 0x4CAD60;
+constexpr off_t setStateSlots[] =
+{
+	0xC7795C, // Dante vtable 0xC77728 + 0x234
+	0xC77E84, // second Dante vtable, same slot
+};
 constexpr off_t moveUpdateOff  = 0x4F1E70;
 constexpr off_t moveUpdateSlots[] =
 {
@@ -1606,13 +1612,14 @@ void Update(byte8 * actor)
 	{
 		Log
 		(
-			"Feather Combo: phase %u frame %u move %X bank %u part %u flags %X window %u y %g vy %g",
+			"Feather Combo: phase %u frame %u move %X bank %u part %u flags %X/%X window %u y %g vy %g",
 			data->phase,
 			data->frames,
 			move,
 			Field<uint32>(actor, 0x1A14),
 			Field<uint32>(actor, 0x1A18),
 			Field<uint32>(actor, 0x1A64),
+			Field<uint32>(actor, 0x1A60),
 			Field<uint32>(actor, (0x3874 + (3 * 0x2C))),
 			Field<float >(actor, 0x44  ),
 			Field<float >(actor, 0x11F4)
@@ -1651,6 +1658,10 @@ void Update(byte8 * actor)
 	}
 
 	data->frames++;
+
+	// Ground moves set actor+1A60 bit 1, which pulls Dante down to the floor
+	// every frame (dmc4.exe+4C8B92). Keep it off so he hangs in the air.
+	Field<uint32>(actor, 0x1A60) &= ~1u;
 
 	if (Field<uint32>(actor, 0x1924) & meleeButton)
 	{
@@ -1698,6 +1709,32 @@ void __fastcall MoveUpdate(byte8 * actor, void *)
 	{
 		Update(actor);
 	}
+}
+
+// Test build: log who changes Dante's state while a chain is running.
+void __cdecl OnSetState(byte8 * actor, byte8 * returnAddr, uint32 state)
+{
+	if
+	(
+		!enabled ||
+		!FindActor(actor)
+	)
+	{
+		return;
+	}
+
+	Log
+	(
+		"Feather Combo: SetState %X from dmc4.exe+%X (bank %u, part %u, move %X, flags %X/%X, y %g)",
+		state,
+		static_cast<uint32>(returnAddr - appBaseAddr),
+		Field<uint32>(actor, 0x1A14),
+		Field<uint32>(actor, 0x1A18),
+		Field<uint32>(actor, 0x1A74),
+		Field<uint32>(actor, 0x1A64),
+		Field<uint32>(actor, 0x1A60),
+		Field<float >(actor, 0x44  )
+	);
 }
 
 bool Matches(byte8 * addr, const byte8 * bytes, new_size_t size)
@@ -1792,6 +1829,65 @@ export void Toggle(bool enable)
 			{
 				backupHelper.Save(addr, 4);
 			}
+		}
+	}
+
+	static bool stateSlotOk[countof(setStateSlots)] = {};
+	static byte8 * setStateFunc = 0;
+
+	if (!run)
+	{
+		constexpr byte8 sect0[] =
+		{
+			0x60,                         // pushad
+			0xFF, 0x74, 0x24, 0x24,       // push [esp+24] (state)
+			0xFF, 0x74, 0x24, 0x24,       // push [esp+24] (return address)
+			0x51,                         // push ecx
+			0xE8, 0x00, 0x00, 0x00, 0x00, // call OnSetState
+			0x83, 0xC4, 0x0C,             // add esp,0C
+			0x61,                         // popad
+			0xE9, 0x00, 0x00, 0x00, 0x00, // jmp dmc4.exe+4CAD60
+		};
+
+		auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+		CopyMemory(func.sect0, sect0, sizeof(sect0));
+		WriteCall((func.sect0 + 0xA), OnSetState);
+		WriteJump((func.sect0 + 0x13), (appBaseAddr + setStateOff));
+
+		setStateFunc = func.addr;
+
+		for_all(index, countof(setStateSlots))
+		{
+			auto addr = (appBaseAddr + setStateSlots[index]);
+
+			stateSlotOk[index] = (*reinterpret_cast<byte8 **>(addr) == (appBaseAddr + setStateOff));
+			if (!stateSlotOk[index])
+			{
+				Log("%s: slot %X does not hold %X, not patched.", FUNC_NAME, setStateSlots[index], setStateOff);
+			}
+			else
+			{
+				backupHelper.Save(addr, 4);
+			}
+		}
+	}
+
+	for_all(index, countof(setStateSlots))
+	{
+		if (!stateSlotOk[index])
+		{
+			continue;
+		}
+
+		auto addr = (appBaseAddr + setStateSlots[index]);
+
+		if (enable)
+		{
+			Write<void *>(addr, setStateFunc);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
 		}
 	}
 
