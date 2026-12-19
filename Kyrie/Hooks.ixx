@@ -155,9 +155,74 @@ void UpdateMaxExceed()
 	*reinterpret_cast<uint32 *>(actor + 0xF1C8) = 3;
 }
 
+// Exceed attacks play about 12% faster in game (measured: same animation
+// frames in less time). While Nero is in an attack (bank 12, actor+1A14) that
+// uses Exceed (actor+F2B8 > 0), this adds 12% of each observed advance of the
+// motion frame ([actor+301C]+4C), so the bonus is about doubled. It works
+// from the observed advance, so the Present rate does not matter.
+void UpdateExceedSpeed()
+{
+	constexpr float extra = 0.12f;
+
+	static byte8 * lastMotion = 0;
+	static uint32 lastMove = 0;
+	static float lastFrame = 0;
+
+	if (!activeConfig.neroExceedSpeed)
+	{
+		lastMotion = 0;
+
+		return;
+	}
+
+	auto actor = GetMainActor();
+	if
+	(
+		!actor ||
+		(*reinterpret_cast<uint32 *>(actor + 0x19AC) != CHARACTER::NERO)
+	)
+	{
+		lastMotion = 0;
+
+		return;
+	}
+
+	auto motion = *reinterpret_cast<byte8 **>(actor + 0x301C);
+	auto move = *reinterpret_cast<uint32 *>(actor + 0x1A74);
+	auto bank = *reinterpret_cast<uint32 *>(actor + 0x1A14);
+	auto exceed = *reinterpret_cast<int32 *>(actor + 0xF2B8);
+
+	if (!motion)
+	{
+		lastMotion = 0;
+
+		return;
+	}
+
+	auto & frame = *reinterpret_cast<float *>(motion + 0x4C);
+
+	if
+	(
+		(bank == 12) &&
+		(exceed > 0) &&
+		(motion == lastMotion) &&
+		(move == lastMove) &&
+		(frame > lastFrame) &&
+		((frame - lastFrame) < 10.0f)
+	)
+	{
+		frame += ((frame - lastFrame) * extra);
+	}
+
+	lastMotion = motion;
+	lastMove = move;
+	lastFrame = frame;
+}
+
 void Present_Function()
 {
 	UpdateMaxExceed();
+	UpdateExceedSpeed();
 	TraceNeroMoves();
 
 	if (g_update3D)
