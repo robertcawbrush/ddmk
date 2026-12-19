@@ -621,6 +621,490 @@ export void Toggle(bool enable)
 
 namespaceEnd();
 
+
+
+// Nero Air Taunt Jump
+// DMC5's Ridin' High: a taunt in the air pushes Nero up like another jump,
+// and he can Exceed or cancel out of it.
+//
+// Nero's only taunt is move 0x2B, started by dmc4.exe+512340 from his action
+// check (vtable slot 0x360, dmc4.exe+511C60) on the ground only. Its update
+// (dmc4.exe+534C20, from the move switch at dmc4.exe+52B110, slot 0x390)
+// plays motion 0x30A. Part 0 zeroes the speeds (vertical speed actor+11F4,
+// gravity actor+1204). Parts 1 and 2 wait for motion events, part 3 sets
+// the taunt's own gravity and part 4 waits for vertical speed <= 0 and the
+// floor before part 5 ends the move, so it already copes with the air.
+//
+// Jumps set their speeds in dmc4.exe+4CDB10 from a table at actor+1BEC,
+// entry (row actor+1BF4 * 5 + column actor+1BF0), 0x24 bytes each: +0xC
+// vertical speed, +0x18 gravity. The boost reuses the entry of Nero's last
+// jump, so it rises like one.
+//
+// Cancel windows: actor+3874 + n*0x2C, n 0-3, 2 is open. Window 3 lets attack
+// table moves and Exceed (dmc4.exe+5170E6) through.
+// Enemy step calls slot 0x2AC (dmc4.exe+516D50) with reason 4.
+
+namespaceStart(NeroAirTaunt);
+
+constexpr uint32 tauntButton   = 8;
+constexpr uint32 tauntMove     = 0x2B;
+constexpr uint32 attackBank    = 12;
+constexpr uint32 fallState     = 0xB;
+constexpr uint32 stepReason    = 4;
+// After the apex, drop into the normal fall after this many updates.
+constexpr uint32 fallAfter     = 20;
+constexpr uint32 maxFrames     = 300;
+constexpr new_size_t actorCount = 8;
+
+constexpr off_t startAttackOff  = 0x4CBC50;
+constexpr off_t checkActionsOff = 0x511C60;
+constexpr off_t moveUpdateOff   = 0x52B110;
+constexpr off_t resetAirOff     = 0x516D50;
+// Nero's three vtables: 0xC78F48, 0xC79408, 0xC7A630.
+constexpr off_t checkActionsSlots[] = { 0xC792A8, 0xC79768, 0xC7A990 }; // + 0x360
+constexpr off_t moveUpdateSlots[]   = { 0xC792D8, 0xC79798, 0xC7A9C0 }; // + 0x390
+constexpr off_t resetAirSlots[]     = { 0xC791F4, 0xC796B4, 0xC7A8DC }; // + 0x2AC
+
+struct ActorData
+{
+	byte8 * actor;
+	bool    active;
+	bool    boostPending;
+	uint32  uses;
+	uint32  frames;
+	uint32  fallingFrames;
+	float   speed;
+	float   gravity;
+};
+
+ActorData actors[actorCount] = {};
+bool enabled = false;
+uint32 usesPerAir = 1;
+
+typedef void(__cdecl * StartAttack_t)(byte8 * actor, uint32 move);
+StartAttack_t StartAttack = 0;
+
+template <typename T>
+T & Field(byte8 * addr, off_t off)
+{
+	return *reinterpret_cast<T *>(addr + off);
+}
+
+ActorData * FindActor(byte8 * actor, bool create)
+{
+	for_all(index, actorCount)
+	{
+		if (actors[index].actor == actor)
+		{
+			return &actors[index];
+		}
+	}
+
+	if (!create)
+	{
+		return 0;
+	}
+
+	for_all(index, actorCount)
+	{
+		if (!actors[index].actor)
+		{
+			actors[index] = {};
+			actors[index].actor = actor;
+
+			return &actors[index];
+		}
+	}
+
+	return 0;
+}
+
+bool ReadJump(byte8 * actor, uint32 row, uint32 column, float & speed, float & gravity)
+{
+	auto table = Field<byte8 *>(actor, 0x1BEC);
+	if
+	(
+		!table ||
+		(row > 0x40) ||
+		(column > 4)
+	)
+	{
+		return false;
+	}
+
+	auto entry = (table + (((row * 5) + column) * 0x24));
+
+	speed   = Field<float>(entry, 0xC);
+	gravity = Field<float>(entry, 0x18);
+
+	return
+	(
+		(speed > 0.0f) &&
+		(speed < 1000.0f) &&
+		(gravity < 0.0f) &&
+		(gravity > -1000.0f)
+	);
+}
+
+bool InTaunt(byte8 * actor)
+{
+	return
+	(
+		(Field<uint32>(actor, 0x1A14) == attackBank) &&
+		(Field<uint32>(actor, 0x1A74) == tauntMove)
+	);
+}
+
+void Fall(byte8 * actor, ActorData & data)
+{
+	data.active = false;
+
+	auto vtable = Field<byte8 *>(actor, 0);
+	auto SetState = *reinterpret_cast<void(__thiscall **)(byte8 *, uint32)>(vtable + 0x234);
+	SetState(actor, fallState);
+}
+
+bool TryStart(byte8 * actor)
+{
+	if (Field<uint32>(actor, 0x19AC) != CHARACTER::NERO)
+	{
+		return false;
+	}
+
+	auto flags = Field<uint32>(actor, 0x1A64);
+
+	// Landed: uses come back.
+	if (flags & 1)
+	{
+		auto data = FindActor(actor, false);
+		if (data)
+		{
+			data->uses = 0;
+		}
+	}
+
+	if (!(Field<uint32>(actor, 0x1924) & tauntButton))
+	{
+		return false;
+	}
+
+	if
+	(
+		!(flags & 2) ||
+		(flags & 1) ||
+		(flags & 0x40)
+	)
+	{
+		return false;
+	}
+
+	// During an attack only when its melee cancel window is open (also lets
+	// a taunt chain from our own taunt once the window is opened below).
+	if
+	(
+		(flags & 4) &&
+		(Field<uint32>(actor, (0x3874 + (3 * 0x2C))) != 2)
+	)
+	{
+		return false;
+	}
+
+	// Same checks as the ground taunt (dmc4.exe+512340).
+	{
+		auto vtable = Field<byte8 *>(actor, 0);
+		auto IsMoveUnlocked = *reinterpret_cast<bool(__thiscall **)(byte8 *, uint32)>(vtable + 0x1CC);
+		if (!IsMoveUnlocked(actor, tauntMove))
+		{
+			return false;
+		}
+	}
+
+	if (Field<uint8>(actor, 0x2FB0) != 1)
+	{
+		return false;
+	}
+
+	auto data = FindActor(actor, true);
+	if
+	(
+		!data ||
+		(data->uses >= usesPerAir)
+	)
+	{
+		return false;
+	}
+
+	float speed   = 0;
+	float gravity = 0;
+
+	if
+	(
+		!ReadJump(actor, Field<uint32>(actor, 0x1BF4), Field<uint32>(actor, 0x1BF0), speed, gravity) &&
+		!ReadJump(actor, 0, 0, speed, gravity)
+	)
+	{
+		Log
+		(
+			"NeroAirTaunt: no jump speed (table %p row %u column %u).",
+			Field<byte8 *>(actor, 0x1BEC),
+			Field<uint32>(actor, 0x1BF4),
+			Field<uint32>(actor, 0x1BF0)
+		);
+
+		return false;
+	}
+
+	data->uses++;
+	data->active        = true;
+	data->boostPending  = true;
+	data->frames        = 0;
+	data->fallingFrames = 0;
+	data->speed         = speed;
+	data->gravity       = gravity;
+
+	Log
+	(
+		"NeroAirTaunt: start, row %u column %u speed %g gravity %g, use %u of %u.",
+		Field<uint32>(actor, 0x1BF4),
+		Field<uint32>(actor, 0x1BF0),
+		speed,
+		gravity,
+		data->uses,
+		usesPerAir
+	);
+
+	StartAttack(actor, tauntMove);
+
+	Field<uint32>(actor, 0x1924) &= ~tauntButton;
+
+	return true;
+}
+
+bool __fastcall CheckActions(byte8 * actor, void *)
+{
+	if
+	(
+		enabled &&
+		TryStart(actor)
+	)
+	{
+		// Nero's check returns 1 once it started something.
+		return true;
+	}
+
+	return reinterpret_cast<bool(__thiscall *)(byte8 *)>(appBaseAddr + checkActionsOff)(actor);
+}
+
+void Update(byte8 * actor)
+{
+	auto data = FindActor(actor, false);
+	if
+	(
+		!data ||
+		!data->active
+	)
+	{
+		return;
+	}
+
+	if (!InTaunt(actor))
+	{
+		data->active = false;
+
+		return;
+	}
+
+	// Landed during the taunt: the game finishes it on the ground.
+	if (Field<uint32>(actor, 0x1A64) & 1)
+	{
+		data->active = false;
+		data->uses   = 0;
+
+		return;
+	}
+
+	data->frames++;
+
+	auto part = Field<uint32>(actor, 0x1A18);
+
+	// Part 0 zeroed the speeds on this update; now push up.
+	if
+	(
+		data->boostPending &&
+		(part >= 1)
+	)
+	{
+		data->boostPending = false;
+
+		Field<float>(actor, 0x11F4) = data->speed;
+	}
+
+	if (data->boostPending)
+	{
+		return;
+	}
+
+	// Jump gravity throughout (part 3 sets the taunt's own), no taunt slide,
+	// no floor pull (dmc4.exe+4C8B92).
+	Field<float>(actor, 0x1204) = data->gravity;
+	Field<float>(actor, 0x2400) = 0.0f;
+	Field<uint32>(actor, 0x1A60) &= ~1u;
+
+	// Open every cancel window, melee (3) included for Exceed.
+	for_all(index, 4)
+	{
+		Field<uint32>(actor, (0x3874 + (index * 0x2C))) = 2;
+	}
+
+	if (Field<float>(actor, 0x11F4) <= 0.0f)
+	{
+		data->fallingFrames++;
+	}
+
+	if
+	(
+		(part >= 3) ||
+		(data->fallingFrames >= fallAfter) ||
+		(data->frames >= maxFrames)
+	)
+	{
+		Fall(actor, *data);
+	}
+}
+
+void __fastcall MoveUpdate(byte8 * actor, void *)
+{
+	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + moveUpdateOff)(actor);
+
+	if (enabled)
+	{
+		Update(actor);
+	}
+}
+
+void __fastcall ResetAir(byte8 * actor, void *, uint32 reason)
+{
+	if
+	(
+		enabled &&
+		(reason == stepReason)
+	)
+	{
+		auto data = FindActor(actor, false);
+		if (data)
+		{
+			data->uses = 0;
+		}
+	}
+
+	reinterpret_cast<void(__thiscall *)(byte8 *, uint32)>(appBaseAddr + resetAirOff)(actor, reason);
+}
+
+export void SetUses(uint32 uses)
+{
+	usesPerAir = (uses < 1) ? 1 : (uses > 5) ? 5 : uses;
+}
+
+export void Toggle(bool enable)
+{
+	LogFunction(enable);
+
+	static bool run = false;
+
+	if (!run)
+	{
+		constexpr byte8 sect0[] =
+		{
+			0x8B, 0x44, 0x24, 0x04,       // mov eax,[esp+04]
+			0x8B, 0x4C, 0x24, 0x08,       // mov ecx,[esp+08]
+			0x6A, 0xFF,                   // push -01
+			0xE8, 0x00, 0x00, 0x00, 0x00, // call dmc4.exe+4CBC50
+			0xC3,                         // ret
+		};
+
+		auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+		CopyMemory(func.sect0, sect0, sizeof(sect0));
+		WriteCall((func.sect0 + 0xA), (appBaseAddr + startAttackOff));
+
+		StartAttack = reinterpret_cast<StartAttack_t>(func.addr);
+	}
+
+	enabled = enable;
+
+	if (!enable)
+	{
+		for_all(index, actorCount)
+		{
+			actors[index] = {};
+		}
+	}
+
+	constexpr new_size_t slotCount =
+	(
+		countof(checkActionsSlots) +
+		countof(moveUpdateSlots) +
+		countof(resetAirSlots)
+	);
+	static bool slotOk[slotCount] = {};
+	new_size_t slotIndex = 0;
+
+	auto Slot = [&]
+	(
+		off_t slotOff,
+		off_t funcOff,
+		void * hook
+	)
+	{
+		auto addr = (appBaseAddr + slotOff);
+		auto & ok = slotOk[slotIndex++];
+
+		if (!run)
+		{
+			// Other exe builds have other addresses: leave them alone.
+			ok = (*reinterpret_cast<byte8 **>(addr) == (appBaseAddr + funcOff));
+			if (!ok)
+			{
+				Log("%s: slot %X does not hold %X, not patched.", FUNC_NAME, slotOff, funcOff);
+			}
+			else
+			{
+				backupHelper.Save(addr, 4);
+			}
+		}
+
+		if (!ok)
+		{
+			return;
+		}
+
+		if (enable)
+		{
+			Write<void *>(addr, hook);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
+		}
+	};
+
+	for_all(index, countof(checkActionsSlots))
+	{
+		Slot(checkActionsSlots[index], checkActionsOff, CheckActions);
+	}
+	for_all(index, countof(moveUpdateSlots))
+	{
+		Slot(moveUpdateSlots[index], moveUpdateOff, MoveUpdate);
+	}
+	for_all(index, countof(resetAirSlots))
+	{
+		Slot(resetAirSlots[index], resetAirOff, ResetAir);
+	}
+
+	run = true;
+}
+
+namespaceEnd();
+
 // Dante's style switch (dmc4.exe+4D7240) picks Darkslayer (4) when the
 // pressed style button matches the current style. Turning the jne that guards
 // "mov [esi+00017518],4" into a jmp makes that press just reselect the same

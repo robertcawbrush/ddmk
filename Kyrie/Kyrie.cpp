@@ -136,6 +136,10 @@ uint32 DllMain
 		NeroChargeShot::Toggle(false);
 		NeroChargeShot::Toggle(activeConfig.neroChargeShot);
 
+		NeroAirTaunt::SetUses(activeConfig.neroAirTauntUses + 1);
+		NeroAirTaunt::Toggle(false);
+		NeroAirTaunt::Toggle(activeConfig.neroAirTaunt);
+
 		UpdateDarkslayerDoubleTap(activeConfig.darkslayerDoubleTap);
 
 		AirTauntEcstasy::Toggle(false);

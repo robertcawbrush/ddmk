@@ -1944,6 +1944,11 @@ void NeroSection()
 
 			ResetConfig(neroExceedSpeed);
 			ResetConfig(neroExceedSpeedMult);
+
+			ResetConfig(neroAirTaunt);
+			ResetConfig(neroAirTauntUses);
+			NeroAirTaunt::SetUses(activeConfig.neroAirTauntUses + 1);
+			NeroAirTaunt::Toggle(activeConfig.neroAirTaunt);
 		}
 		ImGui::Text("");
 
@@ -2029,6 +2034,56 @@ void NeroSection()
 				"takes 2.25 seconds and no longer knocks enemies away, and the red\n"
 				"max charge (bomb) takes 4.5 seconds and keeps its knockback."
 			);
+
+			{
+				static const char * airTauntUsesNames[] =
+				{
+					"1",
+					"2",
+					"3",
+					"4",
+					"5",
+				};
+
+				if
+				(
+					GUI_Checkbox2
+					(
+						"Air Taunt Jump",
+						activeConfig.neroAirTaunt,
+						queuedConfig.neroAirTaunt
+					)
+				)
+				{
+					NeroAirTaunt::Toggle(activeConfig.neroAirTaunt);
+				}
+				ImGui::SameLine();
+				TooltipHelper
+				(
+					"(?)",
+					"Taunt in the air: Nero taunts and rises like another jump, as\n"
+					"with Ridin' High in DMC5. You can Exceed, attack, shoot or jump\n"
+					"out of it. Uses come back on landing and on enemy step."
+				);
+
+				ImGui::BeginDisabled(!activeConfig.neroAirTaunt);
+				ImGui::PushItemWidth(150);
+				if
+				(
+					GUI_Combo2
+					(
+						"Air Taunts Per Jump",
+						airTauntUsesNames,
+						activeConfig.neroAirTauntUses,
+						queuedConfig.neroAirTauntUses
+					)
+				)
+				{
+					NeroAirTaunt::SetUses(activeConfig.neroAirTauntUses + 1);
+				}
+				ImGui::PopItemWidth();
+				ImGui::EndDisabled();
+			}
 
 			ImGui::Text("");
 			ImGui::TreePop();
