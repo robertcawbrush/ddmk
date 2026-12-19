@@ -1428,6 +1428,7 @@ constexpr uint32 attackBank     = 12;
 constexpr uint32 maxHoverFrames = 300;
 constexpr float  kickStartFrame = 30.0f;
 constexpr float  floatSpeed     = 0.2f; // units per update, a slow sink
+constexpr uint32 fallState      = 0xB;
 constexpr new_size_t actorCount = 8;
 
 constexpr off_t startAttackOff = 0x4CBC50;
@@ -1645,6 +1646,26 @@ void Update(byte8 * actor)
 		{
 			Field<uint8>(actor, 0x2362) = 2;
 		}
+	}
+
+	// Cut the recovery step: once the kicks are done the melee cancel window
+	// goes to 2 (motion frame ~72 of 0x307, seen in game), so drop into the
+	// normal fall (state 0xB, as Air Trick ends at dmc4.exe+4EF53F).
+	if
+	(
+		data->skipped &&
+		(Field<uint32>(actor, (0x3874 + (3 * 0x2C))) == 2)
+	)
+	{
+		LogMove("kicks done, falling", actor, move);
+		data->active = false;
+		Field<float>(actor, 0x11F4) = 0.0f;
+
+		auto vtable = Field<byte8 *>(actor, 0);
+		auto SetState = *reinterpret_cast<void(__thiscall **)(byte8 *, uint32)>(vtable + 0x234);
+		SetState(actor, fallState);
+
+		return;
 	}
 
 	data->frames++;
