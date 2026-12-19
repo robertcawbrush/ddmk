@@ -1476,29 +1476,68 @@ constexpr byte8 startAttackBytes[] =
 	0x8B, 0xF8, // mov edi,eax
 };
 
+constexpr uint32 shockingMove   = 0x25;
+// Punch steps: wait this long before a press counts, and start an automatic
+// next step after this many updates if its window never opens.
+constexpr uint32 minFrames      = 6;
+constexpr uint32 maxAutoFrames  = 45;
+// Ground punches walk in place in the air; play them faster.
+constexpr float  punchSpeed     = 1.5f;
+
+struct AirMove
+{
+	const char * name;
+	uint32 count;
+	uint32 moves[3];
+	// The next step starts by itself, without a press.
+	bool   autoNext[3];
+	float  speed[3];
+};
+
+constexpr AirMove airMoves[] =
+{
+	{ "Flurry Kick", 1, { flurryMove, 0, 0 }, { false, false, false }, { 1.0f, 1.0f, 1.0f } },
+	// Combo A straight and body blow, then a press for Shocking.
+	{ "Punches", 3, { 0x1A, 0x1B, shockingMove }, { true, false, false }, { punchSpeed, punchSpeed, 1.0f } },
+};
+
 struct ActorData
 {
 	byte8 * actor;
 	bool    active;
+	// Step index + 1 of the running air move.
+	uint32  step;
+	// Melee pressed during this step.
+	bool    pending;
 	bool    skipped;
-	// One flurry per time in the air, like Dante's other air moves.
+	// One air move per time in the air, like Dante's other air moves.
 	bool    usedInAir;
-	// Jump pressed since the flurry started.
+	// Jump pressed since the air move started.
 	bool    jumpPressed;
 	uint32  frames;
 	float   holdY;
+	float   lastFrame;
 };
 
 ActorData actors[actorCount] = {};
 bool enabled = false;
-// false: lock-on + air melee does the flurry, plain air melee Full House.
+// false: lock-on + air melee does the air move, plain air melee Full House.
 // true: the other way round.
 bool flurryWithoutLockOn = false;
+uint32 airMoveIndex = 0;
+
+typedef void(__cdecl * StartAttack_t)(byte8 * actor, uint32 move);
+StartAttack_t StartAttack = 0;
 
 template <typename T>
 T & Field(byte8 * addr, off_t off)
 {
 	return *reinterpret_cast<T *>(addr + off);
+}
+
+const AirMove & CurrentMove()
+{
+	return airMoves[(airMoveIndex < countof(airMoves)) ? airMoveIndex : 0];
 }
 
 ActorData * FindActor(byte8 * actor)
@@ -1530,6 +1569,52 @@ void LogMove(const char * what, byte8 * actor, uint32 move)
 	);
 }
 
+// Moves to step index (0-based) and returns its move.
+uint32 Begin(byte8 * actor, ActorData & data, uint32 index)
+{
+	data.active    = true;
+	data.step      = (index + 1);
+	data.pending   = false;
+	data.skipped   = false;
+	data.frames    = 0;
+	data.holdY     = Field<float>(actor, 0x44);
+	data.lastFrame = -1.0f;
+
+	return CurrentMove().moves[index];
+}
+
+bool HasNext(const ActorData & data)
+{
+	return
+	(
+		data.active &&
+		data.step &&
+		(data.step < CurrentMove().count)
+	);
+}
+
+bool IsGroundMove(uint32 move)
+{
+	return (move != shockingMove);
+}
+
+uint32 MeleeWindow(byte8 * actor)
+{
+	return Field<uint32>(actor, (0x3874 + (3 * 0x2C)));
+}
+
+// Drop into the normal fall (state 0xB, as Air Trick ends at
+// dmc4.exe+4EF53F).
+void Fall(byte8 * actor, ActorData & data)
+{
+	data.active = false;
+	Field<float>(actor, 0x11F4) = 0.0f;
+
+	auto vtable = Field<byte8 *>(actor, 0);
+	auto SetState = *reinterpret_cast<void(__thiscall **)(byte8 *, uint32)>(vtable + 0x234);
+	SetState(actor, fallState);
+}
+
 // Called for every attack start. Returns the move to start instead.
 uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 {
@@ -1545,6 +1630,20 @@ uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 	}
 
 	auto data = FindActor(actor);
+
+	// Melee during a step that has a next one: next step.
+	if
+	(
+		data &&
+		HasNext(*data)
+	)
+	{
+		auto next = Begin(actor, *data, data->step);
+		LogMove("next step (press)", actor, next);
+
+		return next;
+	}
+
 	if (data)
 	{
 		data->active = false;
@@ -1576,16 +1675,13 @@ uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 		return move;
 	}
 
-	data->active    = true;
-	data->skipped   = false;
-	data->usedInAir = true;
+	data->usedInAir   = true;
 	data->jumpPressed = false;
-	data->frames    = 0;
-	data->holdY     = Field<float>(actor, 0x44);
 
-	LogMove("Full House ->", actor, flurryMove);
+	auto first = Begin(actor, *data, 0);
+	LogMove(CurrentMove().name, actor, first);
 
-	return flurryMove;
+	return first;
 }
 
 void Update(byte8 * actor)
@@ -1594,29 +1690,35 @@ void Update(byte8 * actor)
 	if
 	(
 		!data ||
-		!data->active
+		!data->active ||
+		!data->step
 	)
 	{
 		return;
 	}
 
+	auto & airMove = CurrentMove();
+	auto index = (data->step - 1);
+	auto expected = airMove.moves[index];
 	auto move = Field<uint32>(actor, 0x1A74);
+	auto motion = Field<byte8 *>(actor, 0x301C);
 
-	// Test build: trace the flurry.
+	// Test build: trace each step.
 	if (data->frames < 120)
 	{
 		Log
 		(
-			"Air Flurry: frame %u move %X bank %u part %u motion %g event %u flags %X/%X window %u y %g vy %g",
+			"Air Flurry: step %u frame %u move %X bank %u part %u motion %g event %u flags %X/%X window %u y %g vy %g",
+			data->step,
 			data->frames,
 			move,
 			Field<uint32>(actor, 0x1A14),
 			Field<uint32>(actor, 0x1A18),
-			Field<byte8 *>(actor, 0x301C) ? Field<float>(Field<byte8 *>(actor, 0x301C), 0x4C) : -1.0f,
+			motion ? Field<float>(motion, 0x4C) : -1.0f,
 			Field<uint8 >(actor, 0x2362),
 			Field<uint32>(actor, 0x1A64),
 			Field<uint32>(actor, 0x1A60),
-			Field<uint32>(actor, (0x3874 + (3 * 0x2C))),
+			MeleeWindow(actor),
 			Field<float >(actor, 0x44  ),
 			Field<float >(actor, 0x11F4)
 		);
@@ -1625,76 +1727,108 @@ void Update(byte8 * actor)
 	if
 	(
 		(Field<uint32>(actor, 0x1A14) != attackBank) ||
-		(move != flurryMove)
+		(move != expected)
 	)
 	{
+		// The step ended by itself after a press: do the next one if Dante
+		// is still in the air.
+		if
+		(
+			HasNext(*data) &&
+			data->pending &&
+			(Field<uint32>(actor, 0x1A64) & 2) &&
+			!(Field<uint32>(actor, 0x1A64) & 1)
+		)
+		{
+			auto next = Begin(actor, *data, data->step);
+			LogMove("step ended -> next step", actor, next);
+			StartAttack(actor, next);
+
+			return;
+		}
+
 		LogMove("ended", actor, move);
 		data->active = false;
 
 		return;
 	}
 
-	// Skip the wind-up. On the first update the old motion's frame is still
-	// there (the new one blends in over 3 frames), so wait until the frame
-	// drops below the kick start, then move it there.
-	if
-	(
-		(data->frames >= 1) &&
-		(Field<uint32>(actor, 0x1A18) == 1)
-	)
+	// Play faster: add to the frame the game just advanced.
+	auto speed = airMove.speed[index];
+	if (motion)
 	{
-		auto motion = Field<byte8 *>(actor, 0x301C);
+		auto & motionFrame = Field<float>(motion, 0x4C);
+		auto delta = (motionFrame - data->lastFrame);
 		if
 		(
-			motion &&
-			!data->skipped
+			(speed != 1.0f) &&
+			(data->lastFrame >= 0.0f) &&
+			(delta > 0.0f) &&
+			(delta < 2.0f)
 		)
 		{
-			auto & motionFrame = Field<float>(motion, 0x4C);
-			if (motionFrame < kickStartFrame)
+			motionFrame += (delta * (speed - 1.0f));
+		}
+		data->lastFrame = motionFrame;
+	}
+
+	if (expected == flurryMove)
+	{
+		// Skip the wind-up. On the first update the old motion's frame is
+		// still there (the new one blends in over 3 frames), so wait until
+		// the frame drops below the kick start, then move it there.
+		if
+		(
+			(data->frames >= 1) &&
+			(Field<uint32>(actor, 0x1A18) == 1)
+		)
+		{
+			if
+			(
+				motion &&
+				!data->skipped
+			)
 			{
-				Log("Air Flurry: wind-up skipped, motion frame %g -> %g, event %u", motionFrame, kickStartFrame, Field<uint8>(actor, 0x2362));
-				motionFrame = kickStartFrame;
-				data->skipped = true;
+				auto & motionFrame = Field<float>(motion, 0x4C);
+				if (motionFrame < kickStartFrame)
+				{
+					Log("Air Flurry: wind-up skipped, motion frame %g -> %g, event %u", motionFrame, kickStartFrame, Field<uint8>(actor, 0x2362));
+					motionFrame = kickStartFrame;
+					data->lastFrame = kickStartFrame;
+					data->skipped = true;
+				}
+			}
+
+			if
+			(
+				data->skipped &&
+				(Field<uint8>(actor, 0x2362) < 2)
+			)
+			{
+				Field<uint8>(actor, 0x2362) = 2;
 			}
 		}
 
+		// Cut the kicks short and skip the recovery step: at kickEndFrame
+		// (or once the melee cancel window goes to 2, motion frame ~72 of
+		// 0x307, seen in game) drop into the normal fall.
 		if
 		(
 			data->skipped &&
-			(Field<uint8>(actor, 0x2362) < 2)
-		)
-		{
-			Field<uint8>(actor, 0x2362) = 2;
-		}
-	}
-
-	// Cut the kicks short and skip the recovery step: at kickEndFrame (or
-	// once the melee cancel window goes to 2, motion frame ~72 of 0x307, seen
-	// in game) drop into the normal fall (state 0xB, as Air Trick ends at
-	// dmc4.exe+4EF53F).
-	auto motion = Field<byte8 *>(actor, 0x301C);
-	if
-	(
-		data->skipped &&
-		(
-			(Field<uint32>(actor, (0x3874 + (3 * 0x2C))) == 2) ||
 			(
-				motion &&
-				(Field<float>(motion, 0x4C) >= kickEndFrame)
+				(MeleeWindow(actor) == 2) ||
+				(
+					motion &&
+					(Field<float>(motion, 0x4C) >= kickEndFrame)
+				)
 			)
 		)
-	)
-	{
-		LogMove("kicks done, falling", actor, move);
-		data->active = false;
-		Field<float>(actor, 0x11F4) = 0.0f;
+		{
+			LogMove("kicks done, falling", actor, move);
+			Fall(actor, *data);
 
-		auto vtable = Field<byte8 *>(actor, 0);
-		auto SetState = *reinterpret_cast<void(__thiscall **)(byte8 *, uint32)>(vtable + 0x234);
-		SetState(actor, fallState);
-
-		return;
+			return;
+		}
 	}
 
 	if (Field<uint32>(actor, 0x1924) & jumpButton)
@@ -1704,8 +1838,12 @@ void Update(byte8 * actor)
 
 	data->frames++;
 
-	// Hang in the air, sinking slowly.
-	if (data->frames <= maxHoverFrames)
+	// Hang in the air during ground moves, sinking slowly.
+	if
+	(
+		IsGroundMove(expected) &&
+		(data->frames <= maxHoverFrames)
+	)
 	{
 		data->holdY -= floatSpeed;
 
@@ -1713,6 +1851,66 @@ void Update(byte8 * actor)
 		Field<float >(actor, 0x44  ) = data->holdY;
 		Field<float >(actor, 0x11F4) = 0.0f;
 	}
+
+	if (expected == flurryMove)
+	{
+		return;
+	}
+
+	if (data->frames >= minFrames)
+	{
+		if (Field<uint32>(actor, 0x1924) & meleeButton)
+		{
+			data->pending = true;
+		}
+	}
+
+	// A ground punch with nothing after it: skip its grounded recovery.
+	if
+	(
+		IsGroundMove(expected) &&
+		!(HasNext(*data) && (data->pending || airMove.autoNext[index])) &&
+		(MeleeWindow(actor) == 2)
+	)
+	{
+		LogMove("punches done, falling", actor, move);
+		Fall(actor, *data);
+
+		return;
+	}
+
+	if
+	(
+		!HasNext(*data) ||
+		(data->frames < minFrames)
+	)
+	{
+		return;
+	}
+
+	bool go = false;
+
+	if (airMove.autoNext[index])
+	{
+		go =
+		(
+			(MeleeWindow(actor) != 0) ||
+			(data->frames >= maxAutoFrames)
+		);
+	}
+	else if (data->pending)
+	{
+		go = (MeleeWindow(actor) != 0);
+	}
+
+	if (!go)
+	{
+		return;
+	}
+
+	auto next = Begin(actor, *data, data->step);
+	LogMove("next step", actor, next);
+	StartAttack(actor, next);
 }
 
 void __fastcall MoveUpdate(byte8 * actor, void *)
@@ -1857,6 +2055,24 @@ export void Toggle(bool enable)
 
 	if (!run)
 	{
+		{
+			// cdecl (actor, move) -> dmc4.exe+4CBC50 (eax actor, ecx move,
+			// push -1).
+			constexpr byte8 sect0[] =
+			{
+				0x8B, 0x44, 0x24, 0x04,       // mov eax,[esp+04]
+				0x8B, 0x4C, 0x24, 0x08,       // mov ecx,[esp+08]
+				0x6A, 0xFF,                   // push -01
+				0xE8, 0x00, 0x00, 0x00, 0x00, // call dmc4.exe+4CBC50
+				0xC3,                         // ret
+			};
+
+			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+			CopyMemory(func.sect0, sect0, sizeof(sect0));
+			WriteCall((func.sect0 + 0xA), startAddr);
+
+			StartAttack = reinterpret_cast<StartAttack_t>(func.addr);
+		}
 
 		startOk = Matches(startAddr, startAttackBytes, sizeof(startAttackBytes));
 		if (!startOk)
@@ -2084,6 +2300,17 @@ export void Toggle(bool enable)
 export void SetWithoutLockOn(bool enable)
 {
 	flurryWithoutLockOn = enable;
+}
+
+// 0 Flurry Kick, 1 Punches.
+export void SetMove(uint32 index)
+{
+	airMoveIndex = index;
+
+	for_all(actorIndex, actorCount)
+	{
+		actors[actorIndex].active = false;
+	}
 }
 
 namespaceEnd();

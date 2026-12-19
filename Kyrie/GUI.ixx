@@ -1977,6 +1977,9 @@ void DanteSection()
 			ResetConfig(linkedDashes);
 			ToggleLinkedDashes(activeConfig.linkedDashes);
 
+			ResetConfig(airFlurryMove);
+			AirFlurry::SetMove(activeConfig.airFlurryMove);
+
 			ResetConfig(airFlurryInput);
 			AirFlurry::SetWithoutLockOn(activeConfig.airFlurryInput == 1);
 
@@ -2169,7 +2172,7 @@ void DanteSection()
 			(
 				GUI_Checkbox2
 				(
-					"Gilgamesh Air Flurry Kick",
+					"Gilgamesh Air Move",
 					activeConfig.airFlurry,
 					queuedConfig.airFlurry
 				)
@@ -2181,11 +2184,37 @@ void DanteSection()
 			TooltipHelper
 			(
 				"(?)",
-				"With Gilgamesh, melee in the air does the flurry kick (from\n"
-				"Combo B) and Dante hangs in the air while it plays. Once per\n"
-				"jump; a jump cancel or landing gives it back. The input below\n"
-				"picks lock-on or not; the other one stays Full House."
+				"With Gilgamesh, melee in the air does a ground move and Dante\n"
+				"hangs in the air while it plays. Once per jump; a jump cancel\n"
+				"or landing gives it back. The other input stays Full House.\n"
+				"Flurry Kick: the flurry kick from Combo B.\n"
+				"Punches: straight and body blow from Combo A, press again\n"
+				"for Shocking."
 			);
+
+			{
+				static const char * airFlurryMoveNames[] =
+				{
+					"Flurry Kick",
+					"Punches",
+				};
+
+				ImGui::PushItemWidth(150);
+				if
+				(
+					GUI_Combo2
+					(
+						"Air Move",
+						airFlurryMoveNames,
+						activeConfig.airFlurryMove,
+						queuedConfig.airFlurryMove
+					)
+				)
+				{
+					AirFlurry::SetMove(activeConfig.airFlurryMove);
+				}
+				ImGui::PopItemWidth();
+			}
 
 			{
 				static const char * airFlurryInputNames[] =
@@ -2199,7 +2228,7 @@ void DanteSection()
 				(
 					GUI_Combo2
 					(
-						"Air Flurry Input",
+						"Air Move Input",
 						airFlurryInputNames,
 						activeConfig.airFlurryInput,
 						queuedConfig.airFlurryInput
