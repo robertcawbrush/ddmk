@@ -164,7 +164,7 @@ export struct Config
 	uint32 neroExceedSpeedMult = 0;
 	// Nero: taunt in the air pushes him up like a jump (DMC5 Ridin' High).
 	bool neroAirTaunt = false;
-	// Air taunt forward movement: 0 Off, 1 Short, 2 Medium, 3 Long.
+	// Air taunt forward movement: 0 Off, 1 Short, 2 Medium, 3 Long, 4 Longer.
 	uint32 neroAirTauntForward = 2;
 	// Which styles switch to Darkslayer on double tap. All on is the game default.
 	// Trickster, Swordmaster, Gunslinger, Royalguard.

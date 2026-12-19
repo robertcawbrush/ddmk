@@ -2042,6 +2042,7 @@ void NeroSection()
 					"Short",
 					"Medium",
 					"Long",
+					"Longer",
 				};
 
 				if

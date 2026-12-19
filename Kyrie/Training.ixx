@@ -686,6 +686,10 @@ struct ActorData
 	float   vy;
 	float   startY;
 	float   yaw;
+	// The whole position is set here every update so the taunt's own root
+	// motion can't shake the arc (it looked jagged in game).
+	float   x;
+	float   z;
 };
 
 ActorData actors[actorCount] = {};
@@ -966,10 +970,27 @@ void __fastcall FrameUpdate(byte8 * actor, void *)
 {
 	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + frameUpdateOff)(actor);
 
-	if (enabled)
+	if (!enabled)
 	{
-		TryStart(actor);
+		return;
 	}
+
+	// Hold the arc's position between move updates too.
+	auto data = FindActor(actor, false);
+	if
+	(
+		data &&
+		data->active &&
+		!data->boostPending &&
+		InTaunt(actor)
+	)
+	{
+		Field<float>(actor, 0x40) = data->x;
+		Field<float>(actor, 0x44) = data->y;
+		Field<float>(actor, 0x48) = data->z;
+	}
+
+	TryStart(actor);
 }
 
 void Update(byte8 * actor)
@@ -1013,7 +1034,9 @@ void Update(byte8 * actor)
 	{
 		data->boostPending = false;
 
+		data->x      = Field<float>(actor, 0x40);
 		data->y      = Field<float>(actor, 0x44);
+		data->z      = Field<float>(actor, 0x48);
 		data->startY = data->y;
 		data->vy     = data->speed;
 		// Facing (actor+1C48, as dmc4.exe+4CB7B8 copies it to the move
@@ -1043,8 +1066,6 @@ void Update(byte8 * actor)
 		data->y  += (data->vy * dt);
 		data->vy += (data->gravity * dt);
 
-		Field<float>(actor, 0x44)   = data->y;
-
 		// Forward along the facing: x by sin, z by cos (dmc4.exe+4CDB80).
 		if (forwardSpeed > 0.0f)
 		{
@@ -1052,9 +1073,13 @@ void Update(byte8 * actor)
 			float cosine = 0;
 			SinCos(data->yaw, sine, cosine);
 
-			Field<float>(actor, 0x40) += (sine   * forwardSpeed * dt);
-			Field<float>(actor, 0x48) += (cosine * forwardSpeed * dt);
+			data->x += (sine   * forwardSpeed * dt);
+			data->z += (cosine * forwardSpeed * dt);
 		}
+
+		Field<float>(actor, 0x40) = data->x;
+		Field<float>(actor, 0x44) = data->y;
+		Field<float>(actor, 0x48) = data->z;
 
 		Field<float>(actor, 0x11F4) = 0.0f;
 		Field<float>(actor, 0x1204) = 0.0f;
@@ -1123,10 +1148,10 @@ void __fastcall ResetAir(byte8 * actor, void *, uint32 reason)
 	reinterpret_cast<void(__thiscall *)(byte8 *, uint32)>(appBaseAddr + resetAirOff)(actor, reason);
 }
 
-// 0 Off, 1 Short, 2 Medium, 3 Long.
+// 0 Off, 1 Short, 2 Medium, 3 Long, 4 Longer (twice Long).
 export void SetForward(uint32 index)
 {
-	constexpr float speeds[] = { 0.0f, 6.0f, 12.0f, 18.0f };
+	constexpr float speeds[] = { 0.0f, 6.0f, 12.0f, 18.0f, 36.0f };
 
 	forwardSpeed = speeds[(index < countof(speeds)) ? index : 2];
 }
