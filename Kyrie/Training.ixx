@@ -628,7 +628,11 @@ namespaceEnd();
 // and he can Exceed or cancel out of it.
 //
 // Nero's only taunt is move 0x2B, started by dmc4.exe+512340 from his action
-// check (vtable slot 0x360, dmc4.exe+511C60) on the ground only. Its update
+// check (vtable slot 0x360, dmc4.exe+511C60) on the ground only. That check
+// only runs when actor+2530 is 1 (dmc4.exe+4C8A74), which it isn't in a
+// normal jump, so the air taunt is started from slot 0x35C
+// (dmc4.exe+511120), which the player update calls every frame right after
+// the buttons are read (dmc4.exe+4C8A5A). Its update
 // (dmc4.exe+534C20, from the move switch at dmc4.exe+52B110, slot 0x390)
 // plays motion 0x30A. Part 0 zeroes the speeds (vertical speed actor+11F4,
 // gravity actor+1204). Parts 1 and 2 wait for motion events, part 3 sets
@@ -657,11 +661,11 @@ constexpr uint32 maxFrames     = 300;
 constexpr new_size_t actorCount = 8;
 
 constexpr off_t startAttackOff  = 0x4CBC50;
-constexpr off_t checkActionsOff = 0x511C60;
+constexpr off_t frameUpdateOff  = 0x511120;
 constexpr off_t moveUpdateOff   = 0x52B110;
 constexpr off_t resetAirOff     = 0x516D50;
 // Nero's three vtables: 0xC78F48, 0xC79408, 0xC7A630.
-constexpr off_t checkActionsSlots[] = { 0xC792A8, 0xC79768, 0xC7A990 }; // + 0x360
+constexpr off_t frameUpdateSlots[]  = { 0xC792A4, 0xC79764, 0xC7A98C }; // + 0x35C
 constexpr off_t moveUpdateSlots[]   = { 0xC792D8, 0xC79798, 0xC7A9C0 }; // + 0x390
 constexpr off_t resetAirSlots[]     = { 0xC791F4, 0xC796B4, 0xC7A8DC }; // + 0x2AC
 
@@ -788,6 +792,20 @@ bool TryStart(byte8 * actor)
 		return false;
 	}
 
+	auto Refuse = [&](const char * reason)
+	{
+		Log
+		(
+			"NeroAirTaunt: taunt refused (%s), flags %X bank %u move %u.",
+			reason,
+			flags,
+			Field<uint32>(actor, 0x1A14),
+			Field<uint32>(actor, 0x1A74)
+		);
+
+		return false;
+	};
+
 	if
 	(
 		!(flags & 2) ||
@@ -795,7 +813,7 @@ bool TryStart(byte8 * actor)
 		(flags & 0x40)
 	)
 	{
-		return false;
+		return Refuse("not in the air");
 	}
 
 	// During an attack only when its melee cancel window is open (also lets
@@ -806,7 +824,7 @@ bool TryStart(byte8 * actor)
 		(Field<uint32>(actor, (0x3874 + (3 * 0x2C))) != 2)
 	)
 	{
-		return false;
+		return Refuse("attack window closed");
 	}
 
 	// Same checks as the ground taunt (dmc4.exe+512340).
@@ -815,13 +833,13 @@ bool TryStart(byte8 * actor)
 		auto IsMoveUnlocked = *reinterpret_cast<bool(__thiscall **)(byte8 *, uint32)>(vtable + 0x1CC);
 		if (!IsMoveUnlocked(actor, tauntMove))
 		{
-			return false;
+			return Refuse("taunt locked");
 		}
 	}
 
 	if (Field<uint8>(actor, 0x2FB0) != 1)
 	{
-		return false;
+		return Refuse("2FB0 not 1");
 	}
 
 	auto data = FindActor(actor, true);
@@ -831,7 +849,7 @@ bool TryStart(byte8 * actor)
 		(data->uses >= usesPerAir)
 	)
 	{
-		return false;
+		return Refuse("no uses left");
 	}
 
 	float speed   = 0;
@@ -880,19 +898,14 @@ bool TryStart(byte8 * actor)
 	return true;
 }
 
-bool __fastcall CheckActions(byte8 * actor, void *)
+void __fastcall FrameUpdate(byte8 * actor, void *)
 {
-	if
-	(
-		enabled &&
-		TryStart(actor)
-	)
-	{
-		// Nero's check returns 1 once it started something.
-		return true;
-	}
+	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + frameUpdateOff)(actor);
 
-	return reinterpret_cast<bool(__thiscall *)(byte8 *)>(appBaseAddr + checkActionsOff)(actor);
+	if (enabled)
+	{
+		TryStart(actor);
+	}
 }
 
 void Update(byte8 * actor)
@@ -1041,7 +1054,7 @@ export void Toggle(bool enable)
 
 	constexpr new_size_t slotCount =
 	(
-		countof(checkActionsSlots) +
+		countof(frameUpdateSlots) +
 		countof(moveUpdateSlots) +
 		countof(resetAirSlots)
 	);
@@ -1087,9 +1100,9 @@ export void Toggle(bool enable)
 		}
 	};
 
-	for_all(index, countof(checkActionsSlots))
+	for_all(index, countof(frameUpdateSlots))
 	{
-		Slot(checkActionsSlots[index], checkActionsOff, CheckActions);
+		Slot(frameUpdateSlots[index], frameUpdateOff, FrameUpdate);
 	}
 	for_all(index, countof(moveUpdateSlots))
 	{
