@@ -328,6 +328,278 @@ export void ToggleNeroDMCVSplit(bool enable)
 	run = true;
 }
 
+// Nero Color Up
+// Hits copy their attack status (0x6C bytes: name, +10 attack id, +18 attack
+// levels, +2C damage types, +50 blown angle) from the shooter's list
+// ([object+2AC], count +68, items +6C, item+C = status) at dmc4.exe+21C17C
+// and dmc4.exe+21C2D9. Attack ids 7, 8, 9 are Blue Rose charge shot levels
+// 1-3 and 0x10 is the level 3 bomb (dmc4_hook ATTACK_ID). With this on, a
+// level 2 hit takes its reaction (attack levels, damage types, blown angle)
+// from level 1, so only level 3 knocks enemies away, as in DMC5. Damage and
+// everything else stay level 2's.
+namespaceStart(NeroColorUp);
+
+constexpr off_t hookOffs[] =
+{
+	0x21C17C,
+	0x21C2D9,
+};
+
+constexpr byte8 hookBytes[] =
+{
+	0x8D, 0xB8, 0xC0, 0x00, 0x00, 0x00, // lea edi,[eax+000000C0]
+};
+
+constexpr uint32 statusSize = 0x6C;
+constexpr uint32 chargeShotLv1 = 7;
+constexpr uint32 chargeShotLv2 = 8;
+
+constexpr off_t reactionOffs[] =
+{
+	0x18, // attack level
+	0x1C, // attack level I
+	0x20, // attack level B
+	0x2C, // damage type
+	0x30, // damage type I
+	0x34, // damage type B
+	0x50, // blown angle type
+};
+
+struct Copy
+{
+	byte8 * source;
+	byte8 data[statusSize];
+};
+
+constexpr new_size_t copyCount = 8;
+
+Copy copies[copyCount] = {};
+
+template <typename T>
+T & Field(byte8 * addr, off_t off)
+{
+	return *reinterpret_cast<T *>(addr + off);
+}
+
+byte8 * FindStatus(byte8 * object, uint32 attackId)
+{
+	auto list = Field<byte8 *>(object, 0x2AC);
+	if (!list)
+	{
+		return 0;
+	}
+
+	auto count = Field<uint32>(list, 0x68);
+	auto items = Field<byte8 **>(list, 0x6C);
+	if (!items)
+	{
+		return 0;
+	}
+
+	for (uint32 index = 0; index < count; index++)
+	{
+		auto item = items[index];
+		if (!item)
+		{
+			continue;
+		}
+
+		auto status = Field<byte8 *>(item, 0xC);
+		if
+		(
+			status &&
+			(Field<uint32>(status, 0x10) == attackId)
+		)
+		{
+			return status;
+		}
+	}
+
+	return 0;
+}
+
+// Returns the status the game copies into the hit.
+byte8 * __cdecl OnStatus
+(
+	byte8 * object,
+	byte8 * status
+)
+{
+	if
+	(
+		!object ||
+		!status ||
+		(Field<uint32>(status, 0x10) != chargeShotLv2)
+	)
+	{
+		return status;
+	}
+
+	auto lv1 = FindStatus(object, chargeShotLv1);
+	if (!lv1)
+	{
+		static bool logged = false;
+		if (!logged)
+		{
+			logged = true;
+			Log("NeroColorUp: no level 1 status next to level 2, left as is.");
+		}
+
+		return status;
+	}
+
+	Copy * copy = 0;
+
+	for_all(index, copyCount)
+	{
+		if (copies[index].source == status)
+		{
+			copy = &copies[index];
+
+			break;
+		}
+	}
+
+	bool fresh = false;
+
+	if (!copy)
+	{
+		for_all(index, copyCount)
+		{
+			if (!copies[index].source)
+			{
+				copy = &copies[index];
+				fresh = true;
+
+				break;
+			}
+		}
+	}
+
+	if (!copy)
+	{
+		return status;
+	}
+
+	copy->source = status;
+	CopyMemory(copy->data, status, statusSize);
+
+	for_all(index, countof(reactionOffs))
+	{
+		Field<uint32>(copy->data, reactionOffs[index]) = Field<uint32>(lv1, reactionOffs[index]);
+	}
+
+	if (fresh)
+	{
+		Log
+		(
+			"NeroColorUp: level 2 status %p takes level 1 reaction "
+			"(damage type %u/%u/%u -> %u/%u/%u, attack level %u -> %u).",
+			status,
+			Field<uint32>(status, 0x2C),
+			Field<uint32>(status, 0x30),
+			Field<uint32>(status, 0x34),
+			Field<uint32>(lv1, 0x2C),
+			Field<uint32>(lv1, 0x30),
+			Field<uint32>(lv1, 0x34),
+			Field<uint32>(status, 0x18),
+			Field<uint32>(lv1, 0x18)
+		);
+	}
+
+	return copy->data;
+}
+
+bool Matches(byte8 * addr)
+{
+	for_all(index, sizeof(hookBytes))
+	{
+		if (addr[index] != hookBytes[index])
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+export void Toggle(bool enable)
+{
+	LogFunction(enable);
+
+	static bool run = false;
+	static bool ok = false;
+	static byte8 * hookFunc = 0;
+
+	if (!run)
+	{
+		ok = true;
+
+		for_all(index, countof(hookOffs))
+		{
+			if (!Matches(appBaseAddr + hookOffs[index]))
+			{
+				ok = false;
+			}
+		}
+
+		if (!ok)
+		{
+			Log("%s: unexpected bytes, not patched.", FUNC_NAME);
+		}
+		else
+		{
+			for_all(index, countof(hookOffs))
+			{
+				backupHelper.Save((appBaseAddr + hookOffs[index]), sizeof(hookBytes));
+			}
+
+			// eax hit, esi shooter, edx status (copied next with rep movsd).
+			constexpr byte8 sect0[] =
+			{
+				0x60,                               // pushad
+				0x52,                               // push edx
+				0x56,                               // push esi
+				0xE8, 0x00, 0x00, 0x00, 0x00,       // call OnStatus
+				0x83, 0xC4, 0x08,                   // add esp,08
+				0x89, 0x44, 0x24, 0x14,             // mov [esp+14],eax (saved edx)
+				0x61,                               // popad
+				0x8D, 0xB8, 0xC0, 0x00, 0x00, 0x00, // lea edi,[eax+000000C0]
+				0xC3,                               // ret
+			};
+
+			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+			CopyMemory(func.sect0, sect0, sizeof(sect0));
+			WriteCall((func.sect0 + 3), OnStatus);
+
+			hookFunc = func.addr;
+		}
+	}
+
+	run = true;
+
+	if (!ok)
+	{
+		return;
+	}
+
+	for_all(index, countof(hookOffs))
+	{
+		auto addr = (appBaseAddr + hookOffs[index]);
+
+		if (enable)
+		{
+			WriteCall(addr, hookFunc, 1);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
+		}
+	}
+}
+
+namespaceEnd();
+
 // Dante's style switch (dmc4.exe+4D7240) picks Darkslayer (4) when the
 // pressed style button matches the current style. Turning the jne that guards
 // "mov [esi+00017518],4" into a jmp makes that press just reselect the same

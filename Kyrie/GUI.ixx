@@ -1938,6 +1938,9 @@ void NeroSection()
 		{
 			ResetConfig(neroDMCVSplit);
 			ToggleNeroDMCVSplit(activeConfig.neroDMCVSplit);
+
+			ResetConfig(neroColorUp);
+			NeroColorUp::Toggle(activeConfig.neroColorUp);
 		}
 		ImGui::Text("");
 
@@ -1964,6 +1967,27 @@ void NeroSection()
 				"In the air, lock-on + back + melee does Split, as in DMC5.\n"
 				"Lock-on + forward + melee in the air then does the normal air combo.\n"
 				"Calibur (lock-on, back then forward + melee) is unchanged."
+			);
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Color Up",
+					activeConfig.neroColorUp,
+					queuedConfig.neroColorUp
+				)
+			)
+			{
+				NeroColorUp::Toggle(activeConfig.neroColorUp);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"Blue Rose charge shot level 2 hits with level 1's reaction, so\n"
+				"only level 3 has the big knockback, as in DMC5. Level 2 keeps\n"
+				"its damage and anything else it does; level 3 is unchanged."
 			);
 
 			ImGui::Text("");

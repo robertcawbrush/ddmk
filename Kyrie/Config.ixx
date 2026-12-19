@@ -154,6 +154,8 @@ export struct Config
 	bool disableTimer        = false;
 	// Nero: air lock-on + back + melee does Split (DMC5) instead of forward.
 	bool neroDMCVSplit = false;
+	// Nero: Blue Rose charge level 2 keeps level 1's hit reaction (DMC5 Color Up).
+	bool neroColorUp = false;
 	// Which styles switch to Darkslayer on double tap. All on is the game default.
 	// Trickster, Swordmaster, Gunslinger, Royalguard.
 	bool darkslayerDoubleTap[4] = { true, true, true, true };
@@ -442,6 +444,7 @@ void CreateMembers(Config & Prep_arg(config))
 	Create<bool >(member, "infiniteMagicPoints", config.infiniteMagicPoints);
 	Create<bool >(member, "disableTimer"       , config.disableTimer       );
 	Create<bool >(member, "neroDMCVSplit"      , config.neroDMCVSplit      );
+	Create<bool >(member, "neroColorUp"        , config.neroColorUp        );
 	CreateArray<bool, 4>(member, "darkslayerDoubleTap", config.darkslayerDoubleTap);
 	Create<bool >(member, "airTauntEcstasy"    , config.airTauntEcstasy    );
 	Create<bool >(member, "threeSkyStars"      , config.threeSkyStars      );
@@ -658,6 +661,7 @@ void ToJSON(Config & Prep_arg(config))
 	Set<bool >(member["infiniteMagicPoints"], config.infiniteMagicPoints);
 	Set<bool >(member["disableTimer"       ], config.disableTimer       );
 	Set<bool >(member["neroDMCVSplit"      ], config.neroDMCVSplit      );
+	Set<bool >(member["neroColorUp"        ], config.neroColorUp        );
 	SetArray<bool, 4>(member["darkslayerDoubleTap"], config.darkslayerDoubleTap);
 	Set<bool >(member["airTauntEcstasy"    ], config.airTauntEcstasy    );
 	Set<bool >(member["threeSkyStars"      ], config.threeSkyStars      );
@@ -866,6 +870,7 @@ void ToConfig(Config & Prep_arg(config))
 	config.infiniteMagicPoints = Get<bool >(member["infiniteMagicPoints"]);
 	config.disableTimer        = Get<bool >(member["disableTimer"       ]);
 	config.neroDMCVSplit       = Get<bool >(member["neroDMCVSplit"      ]);
+	config.neroColorUp         = Get<bool >(member["neroColorUp"        ]);
 	GetArray<bool, 4>(config.darkslayerDoubleTap, member["darkslayerDoubleTap"]);
 	config.airTauntEcstasy     = Get<bool >(member["airTauntEcstasy"    ]);
 	config.threeSkyStars       = Get<bool >(member["threeSkyStars"      ]);
