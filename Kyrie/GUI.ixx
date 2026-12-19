@@ -1947,6 +1947,9 @@ void NeroSection()
 
 			ResetConfig(neroAirTaunt);
 			ResetConfig(neroAirTauntForward);
+			ResetConfig(neroAirTauntExperimental);
+			ResetConfig(neroAirTauntUses);
+			NeroAirTaunt::SetExperimental(activeConfig.neroAirTauntExperimental, (activeConfig.neroAirTauntUses + 1));
 			NeroAirTaunt::SetForward(activeConfig.neroAirTauntForward);
 			NeroAirTaunt::Toggle(activeConfig.neroAirTaunt);
 		}
@@ -2036,6 +2039,15 @@ void NeroSection()
 			);
 
 			{
+				static const char * airTauntUsesNames[] =
+				{
+					"1",
+					"2",
+					"3",
+					"4",
+					"5",
+				};
+
 				static const char * airTauntForwardNames[] =
 				{
 					"Off",
@@ -2082,6 +2094,44 @@ void NeroSection()
 					NeroAirTaunt::SetForward(activeConfig.neroAirTauntForward);
 				}
 				ImGui::PopItemWidth();
+
+				if
+				(
+					GUI_Checkbox2
+					(
+						"Experimental: More Air Taunts",
+						activeConfig.neroAirTauntExperimental,
+						queuedConfig.neroAirTauntExperimental
+					)
+				)
+				{
+					NeroAirTaunt::SetExperimental(activeConfig.neroAirTauntExperimental, (activeConfig.neroAirTauntUses + 1));
+				}
+				ImGui::SameLine();
+				TooltipHelper
+				(
+					"(?)",
+					"For fun. Several air taunts per jump, and the game's own\n"
+					"enemy steps during attacks give them back too."
+				);
+
+				ImGui::BeginDisabled(!activeConfig.neroAirTauntExperimental);
+				ImGui::PushItemWidth(150);
+				if
+				(
+					GUI_Combo2
+					(
+						"Air Taunts Per Jump",
+						airTauntUsesNames,
+						activeConfig.neroAirTauntUses,
+						queuedConfig.neroAirTauntUses
+					)
+				)
+				{
+					NeroAirTaunt::SetExperimental(activeConfig.neroAirTauntExperimental, (activeConfig.neroAirTauntUses + 1));
+				}
+				ImGui::PopItemWidth();
+				ImGui::EndDisabled();
 				ImGui::EndDisabled();
 			}
 

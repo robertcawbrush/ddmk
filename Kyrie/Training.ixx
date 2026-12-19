@@ -694,7 +694,9 @@ struct ActorData
 
 ActorData actors[actorCount] = {};
 bool enabled = false;
-constexpr uint32 usesPerAir = 1;
+uint32 usesPerAir = 1;
+// Experimental: the game's own enemy steps also give air taunts back.
+bool anyStepResets = false;
 constexpr uint32 jumpButton = 4;
 // Forward speed along Nero's facing, same units as actor+2400.
 float forwardSpeed = 12.0f;
@@ -1135,7 +1137,10 @@ void __fastcall ResetAir(byte8 * actor, void *, uint32 reason)
 	(
 		enabled &&
 		(reason == stepReason) &&
-		(Field<uint32>(actor, 0x1924) & jumpButton)
+		(
+			anyStepResets ||
+			(Field<uint32>(actor, 0x1924) & jumpButton)
+		)
 	)
 	{
 		auto data = FindActor(actor, false);
@@ -1146,6 +1151,14 @@ void __fastcall ResetAir(byte8 * actor, void *, uint32 reason)
 	}
 
 	reinterpret_cast<void(__thiscall *)(byte8 *, uint32)>(appBaseAddr + resetAirOff)(actor, reason);
+}
+
+// Off: one air taunt per jump, back on landing or a jumped enemy step.
+// On: uses (1 to 5) per jump, back on any enemy step.
+export void SetExperimental(bool enable, uint32 uses)
+{
+	anyStepResets = enable;
+	usesPerAir    = enable ? ((uses < 1) ? 1 : (uses > 5) ? 5 : uses) : 1;
 }
 
 // 0 Off, 1 Short, 2 Medium, 3 Long, 4 Longer (twice Long).
