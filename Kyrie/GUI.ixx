@@ -2264,6 +2264,8 @@ void TrainingSection()
 
 			ResetConfig(disableTimer);
 			ToggleDisableTimer(activeConfig.disableTimer);
+
+			ResetConfig(maxExceed);
 		}
 		ImGui::Text("");
 
@@ -2307,6 +2309,19 @@ void TrainingSection()
 		{
 			ToggleDisableTimer(activeConfig.disableTimer);
 		}
+
+		GUI_Checkbox2
+		(
+			"Max Exceed",
+			activeConfig.maxExceed,
+			queuedConfig.maxExceed
+		);
+		ImGui::SameLine();
+		TooltipHelper
+		(
+			"(?)",
+			"Fills Nero's Exceed gauge to 3 and keeps it there."
+		);
 
 
 
