@@ -690,7 +690,8 @@ struct ActorData
 
 ActorData actors[actorCount] = {};
 bool enabled = false;
-uint32 usesPerAir = 1;
+constexpr uint32 usesPerAir = 1;
+constexpr uint32 jumpButton = 4;
 // Forward speed along Nero's facing, same units as actor+2400.
 float forwardSpeed = 12.0f;
 
@@ -1103,10 +1104,13 @@ void __fastcall MoveUpdate(byte8 * actor, void *)
 
 void __fastcall ResetAir(byte8 * actor, void *, uint32 reason)
 {
+	// Only a step the player jumped for: the game also enemy-steps by itself
+	// during attacks when actor+3928 is set (dmc4.exe+53A3F1).
 	if
 	(
 		enabled &&
-		(reason == stepReason)
+		(reason == stepReason) &&
+		(Field<uint32>(actor, 0x1924) & jumpButton)
 	)
 	{
 		auto data = FindActor(actor, false);
@@ -1125,11 +1129,6 @@ export void SetForward(uint32 index)
 	constexpr float speeds[] = { 0.0f, 6.0f, 12.0f, 18.0f };
 
 	forwardSpeed = speeds[(index < countof(speeds)) ? index : 2];
-}
-
-export void SetUses(uint32 uses)
-{
-	usesPerAir = (uses < 1) ? 1 : (uses > 5) ? 5 : uses;
 }
 
 export void Toggle(bool enable)

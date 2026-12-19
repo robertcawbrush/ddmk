@@ -1946,9 +1946,7 @@ void NeroSection()
 			ResetConfig(neroExceedSpeedMult);
 
 			ResetConfig(neroAirTaunt);
-			ResetConfig(neroAirTauntUses);
 			ResetConfig(neroAirTauntForward);
-			NeroAirTaunt::SetUses(activeConfig.neroAirTauntUses + 1);
 			NeroAirTaunt::SetForward(activeConfig.neroAirTauntForward);
 			NeroAirTaunt::Toggle(activeConfig.neroAirTaunt);
 		}
@@ -2038,15 +2036,6 @@ void NeroSection()
 			);
 
 			{
-				static const char * airTauntUsesNames[] =
-				{
-					"1",
-					"2",
-					"3",
-					"4",
-					"5",
-				};
-
 				static const char * airTauntForwardNames[] =
 				{
 					"Off",
@@ -2073,24 +2062,11 @@ void NeroSection()
 					"(?)",
 					"Taunt in the air: Nero taunts and rises like another jump, as\n"
 					"with Ridin' High in DMC5. You can Exceed, attack, shoot or jump\n"
-					"out of it. Uses come back on landing and on enemy step."
+					"out of it. One per jump: it comes back on landing or enemy step."
 				);
 
 				ImGui::BeginDisabled(!activeConfig.neroAirTaunt);
 				ImGui::PushItemWidth(150);
-				if
-				(
-					GUI_Combo2
-					(
-						"Air Taunts Per Jump",
-						airTauntUsesNames,
-						activeConfig.neroAirTauntUses,
-						queuedConfig.neroAirTauntUses
-					)
-				)
-				{
-					NeroAirTaunt::SetUses(activeConfig.neroAirTauntUses + 1);
-				}
 				if
 				(
 					GUI_Combo2
