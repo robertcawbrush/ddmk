@@ -663,10 +663,12 @@ constexpr float  sailSpeedScale   = 0.625f;
 constexpr float  sailGravityScale = 0.3125f;
 // Sail down until falling this share of the start speed, then the normal fall.
 constexpr float  sailEndShare     = 0.75f;
-// Taunt animation speed during the sail; it holds still from part 2 on so
-// the drop kick pose stays and the stand-up at the end never plays.
-constexpr float  animSpeed        = 0.5f;
-constexpr uint32 holdPart         = 2;
+// The taunt animation (motion 0x30A) plays at normal speed up to holdFrame,
+// then holds there so the kick stays out and the stand-up never plays. In
+// game part 2 (motion event 2) came at frame 10, Nero still squatting, and
+// part 3 about 4 frames later.
+constexpr float  animSpeed        = 1.0f;
+constexpr float  holdFrame        = 13.0f;
 constexpr uint32 maxFrames        = 900;
 constexpr new_size_t actorCount = 8;
 
@@ -1223,7 +1225,17 @@ void Update(byte8 * actor)
 				((frame - data->lastFrame) < 10.0f)
 			)
 			{
-				frame = (part >= holdPart) ? data->lastFrame : (data->lastFrame + ((frame - data->lastFrame) * animSpeed));
+				frame = (data->lastFrame + ((frame - data->lastFrame) * animSpeed));
+			}
+
+			// Hold the kick once part 1 has played motion 0x30A from the start.
+			if
+			(
+				(part >= 2) &&
+				(frame > holdFrame)
+			)
+			{
+				frame = holdFrame;
 			}
 
 			data->lastMotion = motion;
