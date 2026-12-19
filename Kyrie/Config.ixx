@@ -162,6 +162,12 @@ export struct Config
 	bool neroExceedSpeed = false;
 	// 0 double, 1 triple, 2 quadruple.
 	uint32 neroExceedSpeedMult = 0;
+	// Nero: Showdown's charge (motion 0x33B) plays faster.
+	bool neroShowdownSpeed = false;
+	// 0 1.1x, 1 1.25x, 2 1.35x, 3 1.5x, 4 2x, 5 3x, 6 4x.
+	uint32 neroShowdownSpeedMult = 1;
+	// Nero: Devil Bringer during a Red Queen attack makes the stand punch.
+	bool neroBringerKnuckle = false;
 	// Nero: taunt in the air pushes him up like a jump (DMC5 Ridin' High).
 	bool neroAirTaunt = false;
 	// Forward speed kept through the fall after the air taunt (inertia), same
@@ -477,6 +483,9 @@ void CreateMembers(Config & Prep_arg(config))
 	Create<bool >(member, "neroChargeShot"     , config.neroChargeShot     );
 	Create<bool >(member, "neroExceedSpeed"    , config.neroExceedSpeed    );
 	Create<uint32>(member, "neroExceedSpeedMult", config.neroExceedSpeedMult);
+	Create<bool >(member, "neroShowdownSpeed"  , config.neroShowdownSpeed  );
+	Create<uint32>(member, "neroShowdownSpeedMult", config.neroShowdownSpeedMult);
+	Create<bool >(member, "neroBringerKnuckle" , config.neroBringerKnuckle );
 	Create<bool >(member, "neroAirTaunt"       , config.neroAirTaunt       );
 	Create<uint32>(member, "neroAirTauntForward", config.neroAirTauntForward);
 	Create<uint32>(member, "neroAirTauntFallArc", config.neroAirTauntFallArc);
@@ -708,6 +717,9 @@ void ToJSON(Config & Prep_arg(config))
 	Set<bool >(member["neroChargeShot"     ], config.neroChargeShot     );
 	Set<bool >(member["neroExceedSpeed"    ], config.neroExceedSpeed    );
 	Set<uint32>(member["neroExceedSpeedMult"], config.neroExceedSpeedMult);
+	Set<bool >(member["neroShowdownSpeed"  ], config.neroShowdownSpeed  );
+	Set<uint32>(member["neroShowdownSpeedMult"], config.neroShowdownSpeedMult);
+	Set<bool >(member["neroBringerKnuckle" ], config.neroBringerKnuckle );
 	Set<bool >(member["neroAirTaunt"       ], config.neroAirTaunt       );
 	Set<uint32>(member["neroAirTauntForward"], config.neroAirTauntForward);
 	Set<uint32>(member["neroAirTauntFallArc"], config.neroAirTauntFallArc);
@@ -931,6 +943,9 @@ void ToConfig(Config & Prep_arg(config))
 	config.neroChargeShot      = Get<bool >(member["neroChargeShot"     ]);
 	config.neroExceedSpeed     = Get<bool >(member["neroExceedSpeed"    ]);
 	config.neroExceedSpeedMult = Get<uint32>(member["neroExceedSpeedMult"]);
+	config.neroShowdownSpeed   = Get<bool >(member["neroShowdownSpeed"  ]);
+	config.neroShowdownSpeedMult = Get<uint32>(member["neroShowdownSpeedMult"]);
+	config.neroBringerKnuckle  = Get<bool >(member["neroBringerKnuckle" ]);
 	config.neroAirTaunt        = Get<bool >(member["neroAirTaunt"       ]);
 	config.neroAirTauntForward = Get<uint32>(member["neroAirTauntForward"]);
 	config.neroAirTauntFallArc = Get<uint32>(member["neroAirTauntFallArc"]);

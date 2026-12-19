@@ -136,6 +136,9 @@ uint32 DllMain
 		NeroChargeShot::Toggle(false);
 		NeroChargeShot::Toggle(activeConfig.neroChargeShot);
 
+		BringerKnuckle::Toggle(false);
+		BringerKnuckle::Toggle(activeConfig.neroBringerKnuckle);
+
 		NeroAirTaunt::SetForward(activeConfig.neroAirTauntForward);
 		NeroAirTaunt::SetFallArc(activeConfig.neroAirTauntFallArc);
 		NeroAirTaunt::SetHoldFrame(activeConfig.neroAirTauntHoldFrame);

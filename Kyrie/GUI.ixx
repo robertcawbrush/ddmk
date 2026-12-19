@@ -1945,6 +1945,12 @@ void NeroSection()
 			ResetConfig(neroExceedSpeed);
 			ResetConfig(neroExceedSpeedMult);
 
+			ResetConfig(neroShowdownSpeed);
+			ResetConfig(neroShowdownSpeedMult);
+
+			ResetConfig(neroBringerKnuckle);
+			BringerKnuckle::Toggle(activeConfig.neroBringerKnuckle);
+
 			ResetConfig(neroAirTaunt);
 			ResetConfig(neroAirTauntForward);
 			ResetConfig(neroAirTauntFallArc);
@@ -2044,6 +2050,65 @@ void NeroSection()
 				"Blue Rose charge shot: the 1 second charge is gone, the big shot\n"
 				"takes 2.25 seconds and no longer knocks enemies away, and the red\n"
 				"max charge (bomb) takes 4.5 seconds and keeps its knockback."
+			);
+
+			{
+				static const char * showdownSpeedNames[] =
+				{
+					"1.1x",
+					"1.25x",
+					"1.35x",
+					"1.5x",
+					"2x",
+					"3x",
+					"4x",
+				};
+
+				GUI_Checkbox2
+				(
+					"Faster Showdown",
+					activeConfig.neroShowdownSpeed,
+					queuedConfig.neroShowdownSpeed
+				);
+				ImGui::SameLine();
+				TooltipHelper
+				(
+					"(?)",
+					"Showdown's charge (Devil Trigger) plays faster, closer to DMC5."
+				);
+
+				ImGui::BeginDisabled(!activeConfig.neroShowdownSpeed);
+				ImGui::PushItemWidth(150);
+				GUI_Combo2
+				(
+					"Showdown Charge Speed",
+					showdownSpeedNames,
+					activeConfig.neroShowdownSpeedMult,
+					queuedConfig.neroShowdownSpeedMult
+				);
+				ImGui::PopItemWidth();
+				ImGui::EndDisabled();
+			}
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Bringer Knuckle",
+					activeConfig.neroBringerKnuckle,
+					queuedConfig.neroBringerKnuckle
+				)
+			)
+			{
+				BringerKnuckle::Toggle(activeConfig.neroBringerKnuckle);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"Press Devil Bringer during a Red Queen attack and Nero's Devil\n"
+				"Trigger ghost slashes on its own while Nero keeps going, like\n"
+				"DMC5's Knuckle. Works in and out of Devil Trigger."
 			);
 
 			{
