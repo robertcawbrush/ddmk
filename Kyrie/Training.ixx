@@ -1374,3 +1374,906 @@ export void Toggle(bool enable)
 }
 
 namespaceEnd();
+
+
+
+// Air Flurry Kick
+// Gilgamesh's flurry kick (move 0x1E, Combo B1, "GM_HYAKURETSU" in
+// dmc4_hook's ATCK_ID list, MIT, github.com/muhopensores/dmc4_hook,
+// src/sdk/ReClass_Internal.hpp) as an air attack: in the air, lock-on + melee
+// does the flurry kick and Dante hangs in the air while it plays. Without
+// lock-on, air melee is still Full House. Started as a try at DMC5's air
+// Balrog Feather Combo; notes on the other moves tried are at the end.
+//
+// Gilgamesh's plain air melee is Full House, move 0x20 (attack table entry
+// 32), with or without lock-on (actor+1920 held buttons, lock-on 0x10).
+// Every Dante attack starts through dmc4.exe+4CBC50 (eax actor, ecx move), so
+// a jump there swaps 0x20 for 0x1E when lock-on is held.
+//
+// The flurry is a ground move, so in the air: it sets actor+1A60 bit 1, which
+// pulls Dante to the floor (dmc4.exe+4C8B92), gravity keeps running in bank
+// 12, and holding melee charges it (part 1 tests actor+1920 bit 1, e.g.
+// dmc4.exe+4F88E3). Dante's per-frame attack update, vtable slot 0x390
+// (dmc4.exe+4F1E70, switch on the move id at actor+1A74), is wrapped: before
+// it the held melee bit is cleared, after it the floor bit is cleared and
+// Dante's height (actor+44) is held with no vertical speed (actor+11F4).
+//
+// The flurry's handler (dmc4.exe+4FAA90) plays motion 0x307 in part 0, then
+// part 1 waits for the wind-up: motion frame ([actor+301C]+4C) 31 and the
+// motion event byte actor+2362 >= 2 (set from the motion's event track at
+// dmc4.exe+4CC5D1). To start right in the kicks, on the first update the
+// motion frame is moved to the end of the wind-up and the event byte set.
+//
+// Notes from the Feather Combo tries (2026-12-19, in game):
+// - Hook / uppercut / overhead was 0x1B, Beast Uppercut 0x27, Shocking 0x25.
+//   Beast Uppercut was too slow. Straight 0x1A into body blow 0x1B worked but
+//   looks grounded (Dante walks in the air); speeding it up may help.
+// - Whirlwind 0x1F (Combo B2, two roundhouses) has potential, but its first
+//   kick should lose its knockback (keep it on the second); it may want
+//   speeding up too.
+// - The melee cancel window (actor+3874+3*2C) goes 0 -> 1 near the end of a
+//   punch, so non-zero means open there.
+// - A jump cancel changes state without going through the attack update, so
+//   chain state has to be checked (bank 12 and the expected move) when the
+//   next attack starts.
+
+namespaceStart(AirFlurry);
+
+constexpr uint32 meleeButton    = 1;
+constexpr uint32 jumpButton     = 4;
+constexpr uint32 lockOnButton   = 0x10;
+constexpr uint32 fullHouseMove  = 0x20;
+constexpr uint32 flurryMove     = 0x1E;
+constexpr uint32 gilgameshId    = 5;
+constexpr uint32 attackBank     = 12;
+constexpr uint32 maxHoverFrames = 300;
+constexpr float  kickStartFrame = 30.0f;
+// The kicks run to motion frame ~72; Rob wanted them half as long.
+constexpr float  kickEndFrame   = 51.0f;
+constexpr float  floatSpeed     = 0.2f; // units per update, a slow sink
+constexpr uint32 fallState      = 0xB;
+constexpr new_size_t actorCount = 8;
+
+constexpr off_t startAttackOff = 0x4CBC50;
+constexpr off_t setStateOff    = 0x4CAD60;
+constexpr off_t setStateSlots[] =
+{
+	0xC7795C, // Dante vtable 0xC77728 + 0x234
+	0xC77E84, // second Dante vtable, same slot
+};
+// Resets Dante's air move limits; reason 4 also resets the Sky Star count
+// (actor+174C0), as an enemy step does.
+constexpr off_t resetAirOff    = 0x4DDBC0;
+constexpr off_t resetAirSlots[] =
+{
+	0xC779D4, // Dante vtable 0xC77728 + 0x2AC
+	0xC77EFC, // second Dante vtable, same slot
+};
+constexpr uint32 skyStarReason = 4;
+// Checks an attack table entry's condition (entry+1C). Full House uses
+// condition 8: height above the floor >= [[actor+248C]+15C] (4D7DEE).
+constexpr off_t checkCondOff   = 0x4D7C70;
+constexpr off_t checkCondSlots[] =
+{
+	0xC779D0, // Dante vtable 0xC77728 + 0x2A8
+	0xC77EF8, // second Dante vtable, same slot
+};
+constexpr uint32 fullHouseCond   = 8;
+// The flurry may start this much lower than Full House.
+constexpr float  flurryHeightMul = 0.5f;
+constexpr off_t moveUpdateOff  = 0x4F1E70;
+constexpr off_t moveUpdateSlots[] =
+{
+	0xC77AB8, // Dante vtable 0xC77728 + 0x390
+	0xC77FE0, // second Dante vtable, same slot
+};
+
+constexpr byte8 startAttackBytes[] =
+{
+	0x53,       // push ebx
+	0x33, 0xDB, // xor ebx,ebx
+	0x57,       // push edi
+	0x8B, 0xF8, // mov edi,eax
+};
+
+constexpr uint32 shockingMove   = 0x25;
+// Punch steps: wait this long before a press counts, and start an automatic
+// next step after this many updates if its window never opens.
+constexpr uint32 minFrames      = 6;
+constexpr uint32 maxAutoFrames  = 45;
+// Ground punches walk in place in the air; play them faster.
+constexpr float  punchSpeed     = 1.5f;
+// The punches step far forward; keep this share of their forward movement.
+constexpr float  punchMoveShare = 0.3f;
+// Whirlwind (Combo B's last two roundhouses) is slow; the flurry lasts about
+// 0.45 s and the punches about 0.6 s in game, so aim near those.
+constexpr uint32 whirlwindMove  = 0x1F;
+constexpr float  whirlwindSpeed = 2.0f;
+
+struct AirMove
+{
+	const char * name;
+	uint32 count;
+	uint32 moves[3];
+	// The next step starts by itself, without a press.
+	bool   autoNext[3];
+	float  speed[3];
+	// Share of the move's own horizontal movement to keep.
+	float  moveShare[3];
+};
+
+constexpr AirMove airMoves[] =
+{
+	{ "Flurry Kick", 1, { flurryMove, 0, 0 }, { false, false, false }, { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f } },
+	// Combo A straight and body blow. (Shocking after them was cut: Rob
+	// wants that left to Swordmaster.)
+	{ "Punches", 2, { 0x1A, 0x1B, shockingMove }, { true, false, false }, { punchSpeed, punchSpeed, 1.0f }, { punchMoveShare, punchMoveShare, 1.0f } },
+	{ "Whirlwind", 1, { whirlwindMove, 0, 0 }, { false, false, false }, { whirlwindSpeed, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f } },
+};
+
+struct ActorData
+{
+	byte8 * actor;
+	bool    active;
+	// Step index + 1 of the running air move.
+	uint32  step;
+	// Melee pressed during this step.
+	bool    pending;
+	bool    skipped;
+	// One air move per time in the air, like Dante's other air moves.
+	bool    usedInAir;
+	// Jump pressed since the air move started.
+	bool    jumpPressed;
+	uint32  frames;
+	float   holdY;
+	float   lastFrame;
+	float   lastX;
+	float   lastZ;
+};
+
+ActorData actors[actorCount] = {};
+bool enabled = false;
+// false: lock-on + air melee does the air move, plain air melee Full House.
+// true: the other way round.
+bool flurryWithoutLockOn = false;
+uint32 airMoveIndex = 0;
+
+typedef void(__cdecl * StartAttack_t)(byte8 * actor, uint32 move);
+StartAttack_t StartAttack = 0;
+
+template <typename T>
+T & Field(byte8 * addr, off_t off)
+{
+	return *reinterpret_cast<T *>(addr + off);
+}
+
+const AirMove & CurrentMove()
+{
+	return airMoves[(airMoveIndex < countof(airMoves)) ? airMoveIndex : 0];
+}
+
+ActorData * FindActor(byte8 * actor)
+{
+	for_all(index, actorCount)
+	{
+		if (actors[index].actor == actor)
+		{
+			return &actors[index];
+		}
+	}
+
+	return 0;
+}
+
+// Moves to step index (0-based) and returns its move.
+uint32 Begin(byte8 * actor, ActorData & data, uint32 index)
+{
+	data.active    = true;
+	data.step      = (index + 1);
+	data.pending   = false;
+	data.skipped   = false;
+	data.frames    = 0;
+	data.holdY     = Field<float>(actor, 0x44);
+	data.lastFrame = -1.0f;
+	data.lastX     = Field<float>(actor, 0x40);
+	data.lastZ     = Field<float>(actor, 0x48);
+
+	return CurrentMove().moves[index];
+}
+
+bool HasNext(const ActorData & data)
+{
+	return
+	(
+		data.active &&
+		data.step &&
+		(data.step < CurrentMove().count)
+	);
+}
+
+bool IsGroundMove(uint32 move)
+{
+	return (move != shockingMove);
+}
+
+uint32 MeleeWindow(byte8 * actor)
+{
+	return Field<uint32>(actor, (0x3874 + (3 * 0x2C)));
+}
+
+// Drop into the normal fall (state 0xB, as Air Trick ends at
+// dmc4.exe+4EF53F).
+void Fall(byte8 * actor, ActorData & data)
+{
+	data.active = false;
+	Field<float>(actor, 0x11F4) = 0.0f;
+
+	auto vtable = Field<byte8 *>(actor, 0);
+	auto SetState = *reinterpret_cast<void(__thiscall **)(byte8 *, uint32)>(vtable + 0x234);
+	SetState(actor, fallState);
+}
+
+// Called for every attack start. Returns the move to start instead.
+uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
+{
+	if
+	(
+		!enabled ||
+		(move != fullHouseMove) ||
+		(Field<uint32>(actor, 0x19AC) != CHARACTER::DANTE) ||
+		(Field<uint32>(actor, 0x23A4) != gilgameshId)
+	)
+	{
+		return move;
+	}
+
+	auto data = FindActor(actor);
+
+	// Melee during a step that has a next one: next step.
+	if
+	(
+		data &&
+		HasNext(*data)
+	)
+	{
+		auto next = Begin(actor, *data, data->step);
+
+		return next;
+	}
+
+	if (data)
+	{
+		data->active = false;
+	}
+
+	// The other input stays Full House (the dive kick).
+	bool lockOn = (Field<uint32>(actor, 0x1920) & lockOnButton);
+	if (lockOn == flurryWithoutLockOn)
+	{
+		return move;
+	}
+
+	if (!data)
+	{
+		data = FindActor(0);
+		if (!data)
+		{
+			return move;
+		}
+
+		*data = {};
+		data->actor = actor;
+	}
+
+	if (data->usedInAir)
+	{
+
+		return move;
+	}
+
+	data->usedInAir   = true;
+	data->jumpPressed = false;
+
+	auto first = Begin(actor, *data, 0);
+
+	return first;
+}
+
+void Update(byte8 * actor)
+{
+	auto data = FindActor(actor);
+	if
+	(
+		!data ||
+		!data->active ||
+		!data->step
+	)
+	{
+		return;
+	}
+
+	auto & airMove = CurrentMove();
+	auto index = (data->step - 1);
+	auto expected = airMove.moves[index];
+	auto move = Field<uint32>(actor, 0x1A74);
+	auto motion = Field<byte8 *>(actor, 0x301C);
+
+	if
+	(
+		(Field<uint32>(actor, 0x1A14) != attackBank) ||
+		(move != expected)
+	)
+	{
+		// The step ended by itself after a press: do the next one if Dante
+		// is still in the air.
+		if
+		(
+			HasNext(*data) &&
+			data->pending &&
+			(Field<uint32>(actor, 0x1A64) & 2) &&
+			!(Field<uint32>(actor, 0x1A64) & 1)
+		)
+		{
+			auto next = Begin(actor, *data, data->step);
+			StartAttack(actor, next);
+
+			return;
+		}
+
+		data->active = false;
+
+		return;
+	}
+
+	// Play faster: add to the frame the game just advanced.
+	auto speed = airMove.speed[index];
+	if (motion)
+	{
+		auto & motionFrame = Field<float>(motion, 0x4C);
+		auto delta = (motionFrame - data->lastFrame);
+		if
+		(
+			(speed != 1.0f) &&
+			(data->lastFrame >= 0.0f) &&
+			(delta > 0.0f) &&
+			(delta < 2.0f)
+		)
+		{
+			motionFrame += (delta * (speed - 1.0f));
+		}
+		data->lastFrame = motionFrame;
+	}
+
+	if (expected == flurryMove)
+	{
+		// Skip the wind-up. On the first update the old motion's frame is
+		// still there (the new one blends in over 3 frames), so wait until
+		// the frame drops below the kick start, then move it there.
+		if
+		(
+			(data->frames >= 1) &&
+			(Field<uint32>(actor, 0x1A18) == 1)
+		)
+		{
+			if
+			(
+				motion &&
+				!data->skipped
+			)
+			{
+				auto & motionFrame = Field<float>(motion, 0x4C);
+				if (motionFrame < kickStartFrame)
+				{
+					motionFrame = kickStartFrame;
+					data->lastFrame = kickStartFrame;
+					data->skipped = true;
+				}
+			}
+
+			if
+			(
+				data->skipped &&
+				(Field<uint8>(actor, 0x2362) < 2)
+			)
+			{
+				Field<uint8>(actor, 0x2362) = 2;
+			}
+		}
+
+		// Cut the kicks short and skip the recovery step: at kickEndFrame
+		// (or once the melee cancel window goes to 2, motion frame ~72 of
+		// 0x307, seen in game) drop into the normal fall.
+		if
+		(
+			data->skipped &&
+			(
+				(MeleeWindow(actor) == 2) ||
+				(
+					motion &&
+					(Field<float>(motion, 0x4C) >= kickEndFrame)
+				)
+			)
+		)
+		{
+			Fall(actor, *data);
+
+			return;
+		}
+	}
+
+	if (Field<uint32>(actor, 0x1924) & jumpButton)
+	{
+		data->jumpPressed = true;
+	}
+
+	data->frames++;
+
+	// Keep only part of the move's horizontal movement.
+	{
+		auto share = airMove.moveShare[index];
+		auto & x = Field<float>(actor, 0x40);
+		auto & z = Field<float>(actor, 0x48);
+		if (share != 1.0f)
+		{
+			x = (data->lastX + ((x - data->lastX) * share));
+			z = (data->lastZ + ((z - data->lastZ) * share));
+		}
+		data->lastX = x;
+		data->lastZ = z;
+	}
+
+	// Hang in the air during ground moves, sinking slowly.
+	if
+	(
+		IsGroundMove(expected) &&
+		(data->frames <= maxHoverFrames)
+	)
+	{
+		data->holdY -= floatSpeed;
+
+		Field<uint32>(actor, 0x1A60) &= ~1u;
+		Field<float >(actor, 0x44  ) = data->holdY;
+		Field<float >(actor, 0x11F4) = 0.0f;
+	}
+
+	if (expected == flurryMove)
+	{
+		return;
+	}
+
+	if (data->frames >= minFrames)
+	{
+		if (Field<uint32>(actor, 0x1924) & meleeButton)
+		{
+			data->pending = true;
+		}
+	}
+
+	// A ground punch with nothing after it: skip its grounded recovery.
+	if
+	(
+		IsGroundMove(expected) &&
+		!(HasNext(*data) && (data->pending || airMove.autoNext[index])) &&
+		(MeleeWindow(actor) == 2)
+	)
+	{
+		Fall(actor, *data);
+
+		return;
+	}
+
+	if
+	(
+		!HasNext(*data) ||
+		(data->frames < minFrames)
+	)
+	{
+		return;
+	}
+
+	bool go = false;
+
+	if (airMove.autoNext[index])
+	{
+		go =
+		(
+			(MeleeWindow(actor) != 0) ||
+			(data->frames >= maxAutoFrames)
+		);
+	}
+	else if (data->pending)
+	{
+		go = (MeleeWindow(actor) != 0);
+	}
+
+	if (!go)
+	{
+		return;
+	}
+
+	auto next = Begin(actor, *data, data->step);
+	StartAttack(actor, next);
+}
+
+void __fastcall MoveUpdate(byte8 * actor, void *)
+{
+	auto data = enabled ? FindActor(actor) : 0;
+	if
+	(
+		data &&
+		data->active
+	)
+	{
+		// No charging in the air: drop the held melee bit.
+		Field<uint32>(actor, 0x1920) &= ~meleeButton;
+	}
+
+	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + moveUpdateOff)(actor);
+
+	if (enabled)
+	{
+		Update(actor);
+	}
+}
+
+// Every Dante state change: landing (any change while on the ground) allows
+// the next air move.
+void __cdecl OnSetState(byte8 * actor, byte8 * returnAddr, uint32 state)
+{
+	auto data = enabled ? FindActor(actor) : 0;
+	if (!data)
+	{
+		return;
+	}
+
+	// On the ground (state flag 1).
+	if (Field<uint32>(actor, 0x1A64) & 1)
+	{
+		data->usedInAir = false;
+	}
+}
+
+// Lower Full House's minimum height when the input is the flurry's, so the
+// flurry can start closer to the floor. Full House itself is unchanged.
+bool __fastcall CheckCond(byte8 * actor, void *, uint32 cond)
+{
+	auto func = reinterpret_cast<bool(__thiscall *)(byte8 *, uint32)>(appBaseAddr + checkCondOff);
+
+	auto params = Field<byte8 *>(actor, 0x248C);
+	if
+	(
+		!enabled ||
+		(cond != fullHouseCond) ||
+		!params ||
+		(Field<uint32>(actor, 0x19AC) != CHARACTER::DANTE) ||
+		(Field<uint32>(actor, 0x23A4) != gilgameshId) ||
+		(static_cast<bool>(Field<uint32>(actor, 0x1920) & lockOnButton) == flurryWithoutLockOn)
+	)
+	{
+		return func(actor, cond);
+	}
+
+	auto & minHeight = Field<float>(params, 0x15C);
+	float  saved     = minHeight;
+	minHeight = (saved * flurryHeightMul);
+	bool result = func(actor, cond);
+	minHeight = saved;
+
+	return result;
+}
+
+// Same reset as Sky Star: an enemy step (jump cancel) allows another flurry.
+// The game also enemy-steps by itself during an attack when the jump cancel
+// window's byte (actor+3928) is set (dmc4.exe+53A3F1), which happened after
+// every flurry in game, so only a step the player jumped for counts.
+void __fastcall ResetAir(byte8 * actor, void *, uint32 reason)
+{
+	auto data = enabled ? FindActor(actor) : 0;
+	if (data)
+	{
+		bool jumped =
+		(
+			data->jumpPressed ||
+			(Field<uint32>(actor, 0x1924) & jumpButton)
+		);
+
+
+		if
+		(
+			(reason == skyStarReason) &&
+			jumped
+		)
+		{
+			data->usedInAir   = false;
+			data->jumpPressed = false;
+		}
+	}
+
+	reinterpret_cast<void(__thiscall *)(byte8 *, uint32)>(appBaseAddr + resetAirOff)(actor, reason);
+}
+
+bool Matches(byte8 * addr, const byte8 * bytes, new_size_t size)
+{
+	for_all(index, size)
+	{
+		if (addr[index] != bytes[index])
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+export void Toggle(bool enable)
+{
+	LogFunction(enable);
+
+	static bool run = false;
+	static bool startOk = false;
+	static bool slotOk[countof(moveUpdateSlots)] = {};
+	static byte8 * startFunc = 0;
+
+	auto startAddr = (appBaseAddr + startAttackOff);
+
+	if (!run)
+	{
+		{
+			// cdecl (actor, move) -> dmc4.exe+4CBC50 (eax actor, ecx move,
+			// push -1).
+			constexpr byte8 sect0[] =
+			{
+				0x8B, 0x44, 0x24, 0x04,       // mov eax,[esp+04]
+				0x8B, 0x4C, 0x24, 0x08,       // mov ecx,[esp+08]
+				0x6A, 0xFF,                   // push -01
+				0xE8, 0x00, 0x00, 0x00, 0x00, // call dmc4.exe+4CBC50
+				0xC3,                         // ret
+			};
+
+			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+			CopyMemory(func.sect0, sect0, sizeof(sect0));
+			WriteCall((func.sect0 + 0xA), startAddr);
+
+			StartAttack = reinterpret_cast<StartAttack_t>(func.addr);
+		}
+
+		startOk = Matches(startAddr, startAttackBytes, sizeof(startAttackBytes));
+		if (!startOk)
+		{
+			Log("%s: unexpected bytes at %X, not patched.", FUNC_NAME, startAttackOff);
+		}
+		else
+		{
+			backupHelper.Save(startAddr, sizeof(startAttackBytes));
+
+			// Jumped to from dmc4.exe+4CBC50: lets OnStartAttack swap the
+			// move in ecx, then runs the replaced bytes and jumps back.
+			constexpr byte8 sect0[] =
+			{
+				0x60,                         // pushad
+				0x51,                         // push ecx
+				0x50,                         // push eax
+				0xE8, 0x00, 0x00, 0x00, 0x00, // call OnStartAttack
+				0x83, 0xC4, 0x08,             // add esp,08
+				0x89, 0x44, 0x24, 0x18,       // mov [esp+18],eax (pushad ecx)
+				0x61,                         // popad
+				0x53,                         // push ebx
+				0x33, 0xDB,                   // xor ebx,ebx
+				0x57,                         // push edi
+				0x8B, 0xF8,                   // mov edi,eax
+				0xE9, 0x00, 0x00, 0x00, 0x00, // jmp dmc4.exe+4CBC56
+			};
+
+			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+			CopyMemory(func.sect0, sect0, sizeof(sect0));
+			WriteCall((func.sect0 + 3), OnStartAttack);
+			WriteJump((func.sect0 + 0x16), (startAddr + sizeof(startAttackBytes)));
+
+			startFunc = func.addr;
+		}
+
+		for_all(index, countof(moveUpdateSlots))
+		{
+			auto addr = (appBaseAddr + moveUpdateSlots[index]);
+
+			// Other exe builds have other addresses: leave them alone.
+			slotOk[index] = (*reinterpret_cast<byte8 **>(addr) == (appBaseAddr + moveUpdateOff));
+			if (!slotOk[index])
+			{
+				Log("%s: slot %X does not hold %X, not patched.", FUNC_NAME, moveUpdateSlots[index], moveUpdateOff);
+			}
+			else
+			{
+				backupHelper.Save(addr, 4);
+			}
+		}
+	}
+
+	static bool condSlotOk[countof(checkCondSlots)] = {};
+
+	for_all(index, countof(checkCondSlots))
+	{
+		auto addr = (appBaseAddr + checkCondSlots[index]);
+
+		if (!run)
+		{
+			condSlotOk[index] = (*reinterpret_cast<byte8 **>(addr) == (appBaseAddr + checkCondOff));
+			if (!condSlotOk[index])
+			{
+				Log("%s: slot %X does not hold %X, not patched.", FUNC_NAME, checkCondSlots[index], checkCondOff);
+			}
+			else
+			{
+				backupHelper.Save(addr, 4);
+			}
+		}
+
+		if (!condSlotOk[index])
+		{
+			continue;
+		}
+
+		if (enable)
+		{
+			Write<void *>(addr, CheckCond);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
+		}
+	}
+
+	static bool resetSlotOk[countof(resetAirSlots)] = {};
+
+	for_all(index, countof(resetAirSlots))
+	{
+		auto addr = (appBaseAddr + resetAirSlots[index]);
+
+		if (!run)
+		{
+			resetSlotOk[index] = (*reinterpret_cast<byte8 **>(addr) == (appBaseAddr + resetAirOff));
+			if (!resetSlotOk[index])
+			{
+				Log("%s: slot %X does not hold %X, not patched.", FUNC_NAME, resetAirSlots[index], resetAirOff);
+			}
+			else
+			{
+				backupHelper.Save(addr, 4);
+			}
+		}
+
+		if (!resetSlotOk[index])
+		{
+			continue;
+		}
+
+		if (enable)
+		{
+			Write<void *>(addr, ResetAir);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
+		}
+	}
+
+	static bool stateSlotOk[countof(setStateSlots)] = {};
+	static byte8 * setStateFunc = 0;
+
+	if (!run)
+	{
+		constexpr byte8 sect0[] =
+		{
+			0x60,                         // pushad
+			0xFF, 0x74, 0x24, 0x24,       // push [esp+24] (state)
+			0xFF, 0x74, 0x24, 0x24,       // push [esp+24] (return address)
+			0x51,                         // push ecx
+			0xE8, 0x00, 0x00, 0x00, 0x00, // call OnSetState
+			0x83, 0xC4, 0x0C,             // add esp,0C
+			0x61,                         // popad
+			0xE9, 0x00, 0x00, 0x00, 0x00, // jmp dmc4.exe+4CAD60
+		};
+
+		auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+		CopyMemory(func.sect0, sect0, sizeof(sect0));
+		WriteCall((func.sect0 + 0xA), OnSetState);
+		WriteJump((func.sect0 + 0x13), (appBaseAddr + setStateOff));
+
+		setStateFunc = func.addr;
+
+		for_all(index, countof(setStateSlots))
+		{
+			auto addr = (appBaseAddr + setStateSlots[index]);
+
+			stateSlotOk[index] = (*reinterpret_cast<byte8 **>(addr) == (appBaseAddr + setStateOff));
+			if (!stateSlotOk[index])
+			{
+				Log("%s: slot %X does not hold %X, not patched.", FUNC_NAME, setStateSlots[index], setStateOff);
+			}
+			else
+			{
+				backupHelper.Save(addr, 4);
+			}
+		}
+	}
+
+	for_all(index, countof(setStateSlots))
+	{
+		if (!stateSlotOk[index])
+		{
+			continue;
+		}
+
+		auto addr = (appBaseAddr + setStateSlots[index]);
+
+		if (enable)
+		{
+			Write<void *>(addr, setStateFunc);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
+		}
+	}
+
+	run = true;
+
+	enabled = enable;
+
+	if (!enable)
+	{
+		for_all(index, actorCount)
+		{
+			actors[index] = {};
+		}
+	}
+
+	if (startOk)
+	{
+		if (enable)
+		{
+			WriteJump(startAddr, startFunc, (sizeof(startAttackBytes) - 5));
+		}
+		else
+		{
+			backupHelper.Restore(startAddr);
+		}
+	}
+
+	for_all(index, countof(moveUpdateSlots))
+	{
+		if (!slotOk[index])
+		{
+			continue;
+		}
+
+		auto addr = (appBaseAddr + moveUpdateSlots[index]);
+
+		if (enable)
+		{
+			Write<void *>(addr, MoveUpdate);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
+		}
+	}
+}
+
+export void SetWithoutLockOn(bool enable)
+{
+	flurryWithoutLockOn = enable;
+}
+
+// 0 Flurry Kick, 1 Punches, 2 Whirlwind.
+export void SetMove(uint32 index)
+{
+	airMoveIndex = index;
+
+	for_all(actorIndex, actorCount)
+	{
+		actors[actorIndex].active = false;
+	}
+}
+
+namespaceEnd();

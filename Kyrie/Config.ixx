@@ -166,6 +166,12 @@ export struct Config
 	bool groundTrick = false;
 	// Trickster dashes link outside Devil Trigger too.
 	bool linkedDashes = false;
+	// Gilgamesh lock-on + air melee does the flurry kick, hanging in the air.
+	bool airFlurry = false;
+	// Air Flurry input: 0 lock-on + melee, 1 melee without lock-on.
+	uint32 airFlurryInput = 0;
+	// Air move: 0 Flurry Kick, 1 Punches, 2 Whirlwind (default, Rob's pick).
+	uint32 airFlurryMove = 2;
 
 
 
@@ -445,6 +451,9 @@ void CreateMembers(Config & Prep_arg(config))
 	Create<uint32>(member, "mustangHeight"     , config.mustangHeight      );
 	Create<bool >(member, "groundTrick"        , config.groundTrick        );
 	Create<bool >(member, "linkedDashes"       , config.linkedDashes       );
+	Create<bool >(member, "airFlurry"          , config.airFlurry          );
+	Create<uint32>(member, "airFlurryInput"    , config.airFlurryInput     );
+	Create<uint32>(member, "airFlurryMove"     , config.airFlurryMove      );
 	Create<float>(member, "globalScale"        , config.globalScale        );
 
 	CreateArray<bool, countof(filterHelpers)>(member, "disableFilters", config.disableFilters);
@@ -660,6 +669,9 @@ void ToJSON(Config & Prep_arg(config))
 	Set<uint32>(member["mustangHeight"     ], config.mustangHeight      );
 	Set<bool >(member["groundTrick"        ], config.groundTrick        );
 	Set<bool >(member["linkedDashes"       ], config.linkedDashes       );
+	Set<bool >(member["airFlurry"          ], config.airFlurry          );
+	Set<uint32>(member["airFlurryInput"    ], config.airFlurryInput     );
+	Set<uint32>(member["airFlurryMove"     ], config.airFlurryMove      );
 	Set<float>(member["globalScale"        ], config.globalScale        );
 
 	SetArray<bool, countof(filterHelpers)>(member["disableFilters"], config.disableFilters);
@@ -867,6 +879,9 @@ void ToConfig(Config & Prep_arg(config))
 	config.mustangHeight       = Get<uint32>(member["mustangHeight"     ]);
 	config.groundTrick         = Get<bool >(member["groundTrick"        ]);
 	config.linkedDashes        = Get<bool >(member["linkedDashes"       ]);
+	config.airFlurry           = Get<bool >(member["airFlurry"          ]);
+	config.airFlurryInput      = Get<uint32>(member["airFlurryInput"    ]);
+	config.airFlurryMove       = Get<uint32>(member["airFlurryMove"     ]);
 	config.globalScale         = Get<float>(member["globalScale"        ]);
 
 	GetArray<bool, countof(filterHelpers)>(config.disableFilters, member["disableFilters"]);

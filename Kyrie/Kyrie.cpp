@@ -147,6 +147,11 @@ uint32 DllMain
 		ToggleLinkedDashes(false);
 		ToggleLinkedDashes(activeConfig.linkedDashes);
 
+		AirFlurry::SetWithoutLockOn(activeConfig.airFlurryInput == 1);
+		AirFlurry::SetMove(activeConfig.airFlurryMove);
+		AirFlurry::Toggle(false);
+		AirFlurry::Toggle(activeConfig.airFlurry);
+
 
 
 		Event::Toggle(false);

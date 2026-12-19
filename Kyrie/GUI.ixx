@@ -1976,6 +1976,15 @@ void DanteSection()
 
 			ResetConfig(linkedDashes);
 			ToggleLinkedDashes(activeConfig.linkedDashes);
+
+			ResetConfig(airFlurryMove);
+			AirFlurry::SetMove(activeConfig.airFlurryMove);
+
+			ResetConfig(airFlurryInput);
+			AirFlurry::SetWithoutLockOn(activeConfig.airFlurryInput == 1);
+
+			ResetConfig(airFlurry);
+			AirFlurry::Toggle(activeConfig.airFlurry);
 		}
 		ImGui::Text("");
 
@@ -2158,6 +2167,79 @@ void DanteSection()
 				"Trickster's Dash links into more dashes outside Devil Trigger,\n"
 				"the same way it does in Devil Trigger."
 			);
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Gilgamesh Air Move",
+					activeConfig.airFlurry,
+					queuedConfig.airFlurry
+				)
+			)
+			{
+				AirFlurry::Toggle(activeConfig.airFlurry);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"With Gilgamesh, melee in the air does a ground move and Dante\n"
+				"hangs in the air while it plays. Once per jump; a jump cancel\n"
+				"or landing gives it back. The other input stays Full House.\n"
+				"Flurry Kick: the flurry kick from Combo B.\n"
+				"Punches: straight and body blow from Combo A.\n"
+				"Whirlwind: the two roundhouses from Combo B, sped up."
+			);
+
+			{
+				static const char * airFlurryMoveNames[] =
+				{
+					"Flurry Kick",
+					"Punches",
+					"Whirlwind",
+				};
+
+				ImGui::PushItemWidth(150);
+				if
+				(
+					GUI_Combo2
+					(
+						"Air Move",
+						airFlurryMoveNames,
+						activeConfig.airFlurryMove,
+						queuedConfig.airFlurryMove
+					)
+				)
+				{
+					AirFlurry::SetMove(activeConfig.airFlurryMove);
+				}
+				ImGui::PopItemWidth();
+			}
+
+			{
+				static const char * airFlurryInputNames[] =
+				{
+					"Lock-On + Melee",
+					"Melee",
+				};
+
+				ImGui::PushItemWidth(150);
+				if
+				(
+					GUI_Combo2
+					(
+						"Air Move Input",
+						airFlurryInputNames,
+						activeConfig.airFlurryInput,
+						queuedConfig.airFlurryInput
+					)
+				)
+				{
+					AirFlurry::SetWithoutLockOn(activeConfig.airFlurryInput == 1);
+				}
+				ImGui::PopItemWidth();
+			}
 
 			ImGui::Text("");
 			ImGui::TreePop();
