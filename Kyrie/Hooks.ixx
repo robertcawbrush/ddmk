@@ -82,18 +82,19 @@ void UpdateMaxExceed()
 
 // Exceed attacks play about 12% faster in game (measured: same animation
 // frames in less time). While Nero is in an attack (bank 12, actor+1A14) that
-// uses Exceed (actor+F2B8 > 0), this adds 12% of each observed advance of the
-// motion frame ([actor+301C]+4C), so the bonus is about doubled. It works
+// uses Exceed (actor+F2B8 > 0), this adds 12% (Double) or 24% (Triple) of
+// each observed advance of the motion frame ([actor+301C]+4C). It works
 // from the observed advance, so the Present rate does not matter.
 void UpdateExceedSpeed()
 {
-	constexpr float extra = 0.12f;
+	constexpr float bonus = 0.12f;
 
 	static byte8 * lastMotion = 0;
 	static uint32 lastMove = 0;
 	static float lastFrame = 0;
 
-	if (!activeConfig.neroExceedSpeed)
+	auto level = activeConfig.neroExceedSpeed;
+	if ((level < 1) || (level > 2))
 	{
 		lastMotion = 0;
 
@@ -136,7 +137,7 @@ void UpdateExceedSpeed()
 		((frame - lastFrame) < 10.0f)
 	)
 	{
-		frame += ((frame - lastFrame) * extra);
+		frame += ((frame - lastFrame) * bonus * static_cast<float>(level));
 	}
 
 	lastMotion = motion;
