@@ -1510,6 +1510,27 @@ void Begin(ActorData & data, uint32 phase)
 // Called for every attack start. Returns the move to start instead.
 uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 {
+	// Test build: log every Dante attack start.
+	if
+	(
+		enabled &&
+		(Field<uint32>(actor, 0x19AC) == CHARACTER::DANTE)
+	)
+	{
+		Log
+		(
+			"Feather Combo: start %X (held %X, weapon %u, bank %u, part %u, move %X, flags %X, y %g)",
+			move,
+			Field<uint32>(actor, 0x1920),
+			Field<uint32>(actor, 0x23A4),
+			Field<uint32>(actor, 0x1A14),
+			Field<uint32>(actor, 0x1A18),
+			Field<uint32>(actor, 0x1A74),
+			Field<uint32>(actor, 0x1A64),
+			Field<float >(actor, 0x44  )
+		);
+	}
+
 	if
 	(
 		!enabled ||
@@ -1579,6 +1600,24 @@ void Update(byte8 * actor)
 	}
 
 	auto move = Field<uint32>(actor, 0x1A74);
+
+	// Test build: trace the first frames of each step.
+	if (data->frames < 40)
+	{
+		Log
+		(
+			"Feather Combo: phase %u frame %u move %X bank %u part %u flags %X window %u y %g vy %g",
+			data->phase,
+			data->frames,
+			move,
+			Field<uint32>(actor, 0x1A14),
+			Field<uint32>(actor, 0x1A18),
+			Field<uint32>(actor, 0x1A64),
+			Field<uint32>(actor, (0x3874 + (3 * 0x2C))),
+			Field<float >(actor, 0x44  ),
+			Field<float >(actor, 0x11F4)
+		);
+	}
 
 	uint32 expected = (data->phase == PHASE_HOOK) ? hookMove : uppercutMove;
 
