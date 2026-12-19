@@ -161,7 +161,7 @@ export struct Config
 	bool threeSkyStars = false;
 	// Mustang (Trickster dash into an enemy) height: 0 normal, 1 1.25x,
 	// 2 1.5x, 3 1.75x, 4 2x.
-	uint32 mustangHeight = 0;
+	uint32 mustangHeight = 1;
 	// Lock-on, back then forward + style does DMC5's Ground Trick.
 	bool groundTrick = false;
 
