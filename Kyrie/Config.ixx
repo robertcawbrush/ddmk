@@ -168,6 +168,8 @@ export struct Config
 	bool linkedDashes = false;
 	// Gilgamesh air melee does DMC5's Feather Combo (hook, uppercut, overhead).
 	bool featherCombo = false;
+	// Feather Combo moves: 0 punches, 1 kicks.
+	uint32 featherComboChain = 0;
 
 
 
@@ -448,6 +450,7 @@ void CreateMembers(Config & Prep_arg(config))
 	Create<bool >(member, "groundTrick"        , config.groundTrick        );
 	Create<bool >(member, "linkedDashes"       , config.linkedDashes       );
 	Create<bool >(member, "featherCombo"       , config.featherCombo       );
+	Create<uint32>(member, "featherComboChain", config.featherComboChain  );
 	Create<float>(member, "globalScale"        , config.globalScale        );
 
 	CreateArray<bool, countof(filterHelpers)>(member, "disableFilters", config.disableFilters);
@@ -664,6 +667,7 @@ void ToJSON(Config & Prep_arg(config))
 	Set<bool >(member["groundTrick"        ], config.groundTrick        );
 	Set<bool >(member["linkedDashes"       ], config.linkedDashes       );
 	Set<bool >(member["featherCombo"       ], config.featherCombo       );
+	Set<uint32>(member["featherComboChain"], config.featherComboChain  );
 	Set<float>(member["globalScale"        ], config.globalScale        );
 
 	SetArray<bool, countof(filterHelpers)>(member["disableFilters"], config.disableFilters);
@@ -872,6 +876,7 @@ void ToConfig(Config & Prep_arg(config))
 	config.groundTrick         = Get<bool >(member["groundTrick"        ]);
 	config.linkedDashes        = Get<bool >(member["linkedDashes"       ]);
 	config.featherCombo        = Get<bool >(member["featherCombo"       ]);
+	config.featherComboChain   = Get<uint32>(member["featherComboChain"]);
 	config.globalScale         = Get<float>(member["globalScale"        ]);
 
 	GetArray<bool, countof(filterHelpers)>(config.disableFilters, member["disableFilters"]);
