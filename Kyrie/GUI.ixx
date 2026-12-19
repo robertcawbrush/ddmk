@@ -2188,7 +2188,8 @@ void DanteSection()
 				"hangs in the air while it plays. Once per jump; a jump cancel\n"
 				"or landing gives it back. The other input stays Full House.\n"
 				"Flurry Kick: the flurry kick from Combo B.\n"
-				"Punches: straight and body blow from Combo A."
+				"Punches: straight and body blow from Combo A.\n"
+				"Whirlwind: the two roundhouses from Combo B, sped up."
 			);
 
 			{
@@ -2196,6 +2197,7 @@ void DanteSection()
 				{
 					"Flurry Kick",
 					"Punches",
+					"Whirlwind",
 				};
 
 				ImGui::PushItemWidth(150);

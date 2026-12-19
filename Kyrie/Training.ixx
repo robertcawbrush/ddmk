@@ -1485,6 +1485,10 @@ constexpr uint32 maxAutoFrames  = 45;
 constexpr float  punchSpeed     = 1.5f;
 // The punches step far forward; keep this share of their forward movement.
 constexpr float  punchMoveShare = 0.3f;
+// Whirlwind (Combo B's last two roundhouses) is slow; the flurry lasts about
+// 0.45 s and the punches about 0.6 s in game, so aim near those.
+constexpr uint32 whirlwindMove  = 0x1F;
+constexpr float  whirlwindSpeed = 2.0f;
 
 struct AirMove
 {
@@ -1504,6 +1508,7 @@ constexpr AirMove airMoves[] =
 	// Combo A straight and body blow. (Shocking after them was cut: Rob
 	// wants that left to Swordmaster.)
 	{ "Punches", 2, { 0x1A, 0x1B, shockingMove }, { true, false, false }, { punchSpeed, punchSpeed, 1.0f }, { punchMoveShare, punchMoveShare, 1.0f } },
+	{ "Whirlwind", 1, { whirlwindMove, 0, 0 }, { false, false, false }, { whirlwindSpeed, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f } },
 };
 
 struct ActorData
@@ -1896,7 +1901,7 @@ void Update(byte8 * actor)
 		(MeleeWindow(actor) == 2)
 	)
 	{
-		LogMove("punches done, falling", actor, move);
+		LogMove("done, falling", actor, move);
 		Fall(actor, *data);
 
 		return;
@@ -2325,7 +2330,7 @@ export void SetWithoutLockOn(bool enable)
 	flurryWithoutLockOn = enable;
 }
 
-// 0 Flurry Kick, 1 Punches.
+// 0 Flurry Kick, 1 Punches, 2 Whirlwind.
 export void SetMove(uint32 index)
 {
 	airMoveIndex = index;
