@@ -158,6 +158,10 @@ export struct Config
 	bool neroDMCVSplit = false;
 	// Nero: Blue Rose charge level 2 keeps level 1's hit reaction (DMC5 Charge Shot).
 	bool neroChargeShot = false;
+	// Nero: attacks that use Exceed get more than the game's ~12% speed bonus.
+	bool neroExceedSpeed = false;
+	// 0 double, 1 triple, 2 quadruple.
+	uint32 neroExceedSpeedMult = 0;
 	// Which styles switch to Darkslayer on double tap. All on is the game default.
 	// Trickster, Swordmaster, Gunslinger, Royalguard.
 	bool darkslayerDoubleTap[4] = { true, true, true, true };
@@ -454,6 +458,8 @@ void CreateMembers(Config & Prep_arg(config))
 	Create<bool >(member, "maxExceed"          , config.maxExceed          );
 	Create<bool >(member, "neroDMCVSplit"      , config.neroDMCVSplit      );
 	Create<bool >(member, "neroChargeShot"     , config.neroChargeShot     );
+	Create<bool >(member, "neroExceedSpeed"    , config.neroExceedSpeed    );
+	Create<uint32>(member, "neroExceedSpeedMult", config.neroExceedSpeedMult);
 	CreateArray<bool, 4>(member, "darkslayerDoubleTap", config.darkslayerDoubleTap);
 	Create<bool >(member, "airTauntEcstasy"    , config.airTauntEcstasy    );
 	Create<bool >(member, "threeSkyStars"      , config.threeSkyStars      );
@@ -675,6 +681,8 @@ void ToJSON(Config & Prep_arg(config))
 	Set<bool >(member["maxExceed"          ], config.maxExceed          );
 	Set<bool >(member["neroDMCVSplit"      ], config.neroDMCVSplit      );
 	Set<bool >(member["neroChargeShot"     ], config.neroChargeShot     );
+	Set<bool >(member["neroExceedSpeed"    ], config.neroExceedSpeed    );
+	Set<uint32>(member["neroExceedSpeedMult"], config.neroExceedSpeedMult);
 	SetArray<bool, 4>(member["darkslayerDoubleTap"], config.darkslayerDoubleTap);
 	Set<bool >(member["airTauntEcstasy"    ], config.airTauntEcstasy    );
 	Set<bool >(member["threeSkyStars"      ], config.threeSkyStars      );
@@ -888,6 +896,8 @@ void ToConfig(Config & Prep_arg(config))
 	config.maxExceed           = Get<bool >(member["maxExceed"          ]);
 	config.neroDMCVSplit       = Get<bool >(member["neroDMCVSplit"      ]);
 	config.neroChargeShot      = Get<bool >(member["neroChargeShot"     ]);
+	config.neroExceedSpeed     = Get<bool >(member["neroExceedSpeed"    ]);
+	config.neroExceedSpeedMult = Get<uint32>(member["neroExceedSpeedMult"]);
 	GetArray<bool, 4>(config.darkslayerDoubleTap, member["darkslayerDoubleTap"]);
 	config.airTauntEcstasy     = Get<bool >(member["airTauntEcstasy"    ]);
 	config.threeSkyStars       = Get<bool >(member["threeSkyStars"      ]);
