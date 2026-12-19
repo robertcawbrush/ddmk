@@ -150,10 +150,94 @@ void UpdateExceedSpeed()
 	lastFrame = frame;
 }
 
+// Showdown is Nero move 0x22 (Devil Trigger), handler dmc4.exe+531910.
+// Part 0 plays the charge, motion 0x33B, and part 1 waits for it to end
+// (actor+3204), then plays the finish (0x33D) if the charge hit
+// (actor+F291, set on hit at dmc4.exe+513AAD) or the whiff (0x33C). While the
+// charge plays, this adds (speed - 1) times each observed advance of the
+// motion frame, as Faster Exceed does.
+void UpdateShowdownSpeed()
+{
+	constexpr uint32 showdownMove = 0x22;
+	constexpr float speeds[] = { 1.5f, 2.0f, 3.0f, 4.0f };
+
+	static byte8 * lastMotion = 0;
+	static float lastFrame = 0;
+	static bool charging = false;
+	static uint64 chargeStart = 0;
+
+	auto actor = GetMainActor();
+	if
+	(
+		!activeConfig.neroShowdownSpeed ||
+		!actor ||
+		(*reinterpret_cast<uint32 *>(actor + 0x19AC) != CHARACTER::NERO)
+	)
+	{
+		lastMotion = 0;
+		charging = false;
+
+		return;
+	}
+
+	auto motion = *reinterpret_cast<byte8 **>(actor + 0x301C);
+	auto move = *reinterpret_cast<uint32 *>(actor + 0x1A74);
+	auto bank = *reinterpret_cast<uint32 *>(actor + 0x1A14);
+	auto part = *reinterpret_cast<uint32 *>(actor + 0x1A18);
+
+	bool inCharge =
+	(
+		motion &&
+		(bank == 12) &&
+		(move == showdownMove) &&
+		(part == 1)
+	);
+
+	if (inCharge && !charging)
+	{
+		Windows_GetTickCount(&chargeStart);
+	}
+	else if (!inCharge && charging)
+	{
+		uint64 now = 0;
+		uint64 perSecond = 1;
+		Windows_GetTickCount(&now);
+		Windows_GetTicksPerSecond(&perSecond);
+		Log("ShowdownSpeed: charge took %u ms", static_cast<uint32>(((now - chargeStart) * 1000) / perSecond));
+	}
+
+	charging = inCharge;
+
+	if (!inCharge)
+	{
+		lastMotion = 0;
+
+		return;
+	}
+
+	auto mult = activeConfig.neroShowdownSpeedMult;
+	auto speed = speeds[(mult < countof(speeds)) ? mult : 1];
+	auto & frame = *reinterpret_cast<float *>(motion + 0x4C);
+
+	if
+	(
+		(motion == lastMotion) &&
+		(frame > lastFrame) &&
+		((frame - lastFrame) < 10.0f)
+	)
+	{
+		frame += ((frame - lastFrame) * (speed - 1.0f));
+	}
+
+	lastMotion = motion;
+	lastFrame = frame;
+}
+
 void Present_Function()
 {
 	UpdateMaxExceed();
 	UpdateExceedSpeed();
+	UpdateShowdownSpeed();
 
 	if (g_update3D)
 	{

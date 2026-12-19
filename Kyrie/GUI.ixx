@@ -1945,6 +1945,9 @@ void NeroSection()
 			ResetConfig(neroExceedSpeed);
 			ResetConfig(neroExceedSpeedMult);
 
+			ResetConfig(neroShowdownSpeed);
+			ResetConfig(neroShowdownSpeedMult);
+
 			ResetConfig(neroAirTaunt);
 			ResetConfig(neroAirTauntForward);
 			ResetConfig(neroAirTauntFallArc);
@@ -2045,6 +2048,41 @@ void NeroSection()
 				"takes 2.25 seconds and no longer knocks enemies away, and the red\n"
 				"max charge (bomb) takes 4.5 seconds and keeps its knockback."
 			);
+
+			{
+				static const char * showdownSpeedNames[] =
+				{
+					"1.5x",
+					"2x",
+					"3x",
+					"4x",
+				};
+
+				GUI_Checkbox2
+				(
+					"Faster Showdown",
+					activeConfig.neroShowdownSpeed,
+					queuedConfig.neroShowdownSpeed
+				);
+				ImGui::SameLine();
+				TooltipHelper
+				(
+					"(?)",
+					"Showdown's charge (Devil Trigger) plays faster, closer to DMC5."
+				);
+
+				ImGui::BeginDisabled(!activeConfig.neroShowdownSpeed);
+				ImGui::PushItemWidth(150);
+				GUI_Combo2
+				(
+					"Showdown Charge Speed",
+					showdownSpeedNames,
+					activeConfig.neroShowdownSpeedMult,
+					queuedConfig.neroShowdownSpeedMult
+				);
+				ImGui::PopItemWidth();
+				ImGui::EndDisabled();
+			}
 
 			{
 				static const char * airTauntUsesNames[] =
