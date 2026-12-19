@@ -1948,6 +1948,8 @@ void NeroSection()
 			ResetConfig(neroAirTaunt);
 			ResetConfig(neroAirTauntForward);
 			ResetConfig(neroAirTauntFallArc);
+			ResetConfig(neroAirTauntHoldFrame);
+			NeroAirTaunt::SetHoldFrame(activeConfig.neroAirTauntHoldFrame);
 			NeroAirTaunt::SetFallArc(activeConfig.neroAirTauntFallArc);
 			ResetConfig(neroAirTauntExperimental);
 			ResetConfig(neroAirTauntUses);
@@ -2120,6 +2122,28 @@ void NeroSection()
 					"(?)",
 					"Inertia: Nero keeps moving forward as he falls after the taunt,\n"
 					"through attacks too, until he lands or enemy steps."
+				);
+				if
+				(
+					GUI_InputDefault2<float>
+					(
+						"Air Taunt Pose Frame",
+						activeConfig.neroAirTauntHoldFrame,
+						queuedConfig.neroAirTauntHoldFrame,
+						defaultConfig.neroAirTauntHoldFrame,
+						1,
+						"%g"
+					)
+				)
+				{
+					NeroAirTaunt::SetHoldFrame(activeConfig.neroAirTauntHoldFrame);
+				}
+				ImGui::SameLine();
+				TooltipHelper
+				(
+					"(?)",
+					"Test setting: the frame of the taunt animation Nero holds while\n"
+					"sailing. Raise it for later in the kick, lower it for earlier."
 				);
 				ImGui::PopItemWidth();
 

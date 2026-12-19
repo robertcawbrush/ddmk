@@ -668,7 +668,7 @@ constexpr float  sailEndShare     = 0.75f;
 // game part 2 (motion event 2) came at frame 10, Nero still squatting, and
 // part 3 about 4 frames later.
 constexpr float  animSpeed        = 1.0f;
-constexpr float  holdFrame        = 13.0f;
+float            holdFrame        = 13.0f;
 constexpr uint32 maxFrames        = 900;
 constexpr new_size_t actorCount = 8;
 
@@ -1319,6 +1319,12 @@ export void SetExperimental(bool enable, uint32 uses)
 }
 
 constexpr float forwardSpeeds[] = { 0.0f, 6.0f, 12.0f, 18.0f, 36.0f };
+
+// Motion frame of the taunt the air pose holds at (test setting).
+export void SetHoldFrame(float frame)
+{
+	holdFrame = (frame < 1.0f) ? 1.0f : (frame > 200.0f) ? 200.0f : frame;
+}
 
 // 0 Off, 1 Short, 2 Medium, 3 Long, 4 Longer (twice Long).
 export void SetForward(uint32 index)
