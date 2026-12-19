@@ -768,10 +768,11 @@ namespaceEnd();
 // (dmc4.exe+4EFC07) waits for the rise to end, then sets gravity actor+1204
 // from the gravity table (dmc4.exe+4EFC41), and Dante flies under gravity.
 //
-// To raise the height, Dante's height (actor+44) is stored at the start and,
-// when gravity is set, he gets the upward speed that climbs the same height
-// again times (scale - 1) under that gravity:
-// v = sqrt(2 * -gravity * rise * (scale - 1)).
+// To raise the height, Dante's height (actor+44) is stored at the start. When
+// gravity is set he has risen `rise` and is still going up at speed v, so the
+// normal peak is rise + v^2 / (2 * -gravity). His speed is replaced with the
+// one that reaches scale times that peak:
+// v' = sqrt(2 * -gravity * (scale * peak - rise)).
 
 namespaceStart(MustangHeight);
 
@@ -869,8 +870,7 @@ void __cdecl OnRise(byte8 * actor)
 	*data = {};
 
 	auto gravity = Field<float>(actor, 0x1204);
-
-	Log("Mustang rise %g gravity %g speed %g", rise, gravity, Field<float>(actor, 0x11F4));
+	auto & velocity = Field<float>(actor, 0x11F4);
 
 	if
 	(
@@ -881,15 +881,23 @@ void __cdecl OnRise(byte8 * actor)
 		return;
 	}
 
-	auto extra = (rise * (heightScale - 1.0f));
-	auto speed = SquareRoot(2.0f * -gravity * extra);
+	// Dante is still going up when gravity starts, so the normal peak is the
+	// rise so far plus the climb left at the current speed: v^2 / (2 * -g).
+	auto speed = (velocity > 0.0f) ? velocity : 0.0f;
+	auto peak = (rise + ((speed * speed) / (2.0f * -gravity)));
 
-	auto & velocity = Field<float>(actor, 0x11F4);
-	if (velocity < 0.0f)
+	// Speed that reaches heightScale times that peak instead.
+	auto climb = ((peak * heightScale) - rise);
+	if (climb > 0.0f)
 	{
-		velocity = 0.0f;
+		auto newSpeed = SquareRoot(2.0f * -gravity * climb);
+		if (newSpeed > speed)
+		{
+			velocity = newSpeed;
+		}
 	}
-	velocity += speed;
+
+	Log("Mustang %gx: normal peak %g, new peak %g (speed %g -> %g)", heightScale, peak, (peak * heightScale), speed, velocity);
 }
 
 bool Matches(byte8 * addr, const byte8 * bytes, new_size_t size)
