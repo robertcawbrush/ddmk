@@ -1926,6 +1926,56 @@ void System()
 
 #pragma endregion
 
+#pragma region Nero
+
+void NeroSection()
+{
+	if (ImGui::CollapsingHeader("Nero"))
+	{
+		ImGui::Text("");
+
+		if (GUI_ResetButton())
+		{
+			ResetConfig(neroDMCVSplit);
+			ToggleNeroDMCVSplit(activeConfig.neroDMCVSplit);
+		}
+		ImGui::Text("");
+
+		if (ImGui::TreeNode("DMCV Changes"))
+		{
+			ImGui::Text("");
+
+			if
+			(
+				GUI_Checkbox2
+				(
+					"Split On Back",
+					activeConfig.neroDMCVSplit,
+					queuedConfig.neroDMCVSplit
+				)
+			)
+			{
+				ToggleNeroDMCVSplit(activeConfig.neroDMCVSplit);
+			}
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"In the air, lock-on + back + melee does Split, as in DMC5.\n"
+				"Lock-on + forward + melee in the air then does the normal air combo.\n"
+				"Calibur (lock-on, back then forward + melee) is unchanged."
+			);
+
+			ImGui::Text("");
+			ImGui::TreePop();
+		}
+
+		ImGui::Text("");
+	}
+}
+
+#pragma endregion
+
 #pragma region Dante
 
 const char * darkslayerDoubleTapNames[] =
@@ -2671,6 +2721,7 @@ void Main()
 		}
 
 		KeyBindings();
+		NeroSection();
 		Overlays();
 		SpeedSection();
 		System();

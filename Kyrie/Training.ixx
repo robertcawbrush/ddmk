@@ -285,6 +285,49 @@ export void ToggleDisableTimer(bool enable)
 	run = true;
 }
 
+// Nero DMCV Split
+// Nero's attack table (dmc4.exe+CCD820, set at dmc4.exe+50F020, 0x38-byte
+// entries) has two air Split entries keyed on command 9 (lock-on + forward +
+// melee, air variant). Command 0xA is the same with the stick back, and no
+// Nero air entry uses it, so pointing Split at 0xA makes lock-on + back +
+// melee Split (as in DMC5) and lock-on + forward + melee in the air falls
+// through to the normal air combo. Calibur (lock-on back then forward,
+// command 0x52) sits earlier in the table and is unchanged.
+constexpr off_t neroSplitCommandOffs[] =
+{
+	0xCCDCB8 + 0x10, // move 0x28
+	0xCCDCF0 + 0x10, // move 0x1B
+};
+
+export void ToggleNeroDMCVSplit(bool enable)
+{
+	LogFunction(enable);
+
+	static bool run = false;
+
+	for_all(index, countof(neroSplitCommandOffs))
+	{
+		auto addr = (appBaseAddr + neroSplitCommandOffs[index]);
+		constexpr new_size_t size = 4;
+
+		if (!run)
+		{
+			backupHelper.Save(addr, size);
+		}
+
+		if (enable)
+		{
+			Write<uint32>(addr, 0xA);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
+		}
+	}
+
+	run = true;
+}
+
 // Dante's style switch (dmc4.exe+4D7240) picks Darkslayer (4) when the
 // pressed style button matches the current style. Turning the jne that guards
 // "mov [esi+00017518],4" into a jmp makes that press just reselect the same
