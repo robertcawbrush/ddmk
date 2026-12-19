@@ -3726,9 +3726,17 @@ void TryPunch(byte8 * stand, StandData & data)
 	Log("BringerKnuckle: punch, move %X, out was %u", move, data.savedOut);
 }
 
+// stand+2B19 is also Nero's Devil Trigger flag (Nero's getter
+// dmc4.exe+50ED40 reads it), so it is only forced on while the stand's own
+// update runs (that draws the stand and plays the punch). Left on, Nero
+// counted as being in Devil Trigger for the whole punch: Showdown and
+// Maximum Bet came out and Nero's Devil Trigger look showed.
 void __fastcall StandUpdate(byte8 * stand, void *)
 {
 	auto data = enabled ? FindStand(stand, true) : 0;
+
+	auto & out = Field<uint8>(stand, 0x2B19);
+	auto realOut = out;
 
 	if (data)
 	{
@@ -3740,7 +3748,21 @@ void __fastcall StandUpdate(byte8 * stand, void *)
 		TryPunch(stand, *data);
 	}
 
+	bool forced =
+	(
+		data &&
+		data->active &&
+		!realOut
+	);
+
+	out = forced ? 1 : realOut;
+
 	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + standUpdateOff)(stand);
+
+	if (forced)
+	{
+		out = 0;
+	}
 
 	if
 	(
@@ -3755,7 +3777,6 @@ void __fastcall StandUpdate(byte8 * stand, void *)
 			Log("BringerKnuckle: punch over after %u frames", data->frames);
 
 			data->active = false;
-			Field<uint8>(stand, 0x2B19) = data->savedOut;
 		}
 	}
 }
@@ -3903,15 +3924,6 @@ export void Toggle(bool enable)
 		for_all(index, standCount)
 		{
 			auto & data = stands[index];
-			if
-			(
-				data.stand &&
-				data.active
-			)
-			{
-				Field<uint8>(data.stand, 0x2B19) = data.savedOut;
-			}
-
 			data = {};
 		}
 	}

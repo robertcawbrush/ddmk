@@ -2107,8 +2107,8 @@ void NeroSection()
 			(
 				"(?)",
 				"Press Devil Bringer during a Red Queen attack and Nero's Devil\n"
-				"Trigger ghost throws a punch on its own while Nero keeps going,\n"
-				"like DMC5's Knuckle. First test version."
+				"Trigger ghost slashes on its own while Nero keeps going, like\n"
+				"DMC5's Knuckle. Works in and out of Devil Trigger."
 			);
 
 			{
