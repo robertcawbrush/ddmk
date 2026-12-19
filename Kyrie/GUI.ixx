@@ -1985,9 +1985,9 @@ void NeroSection()
 			TooltipHelper
 			(
 				"(?)",
-				"Blue Rose charge shot level 2 hits with level 1's reaction, so\n"
-				"only level 3 has the big knockback, as in DMC5. Level 2 keeps\n"
-				"its damage and anything else it does; level 3 is unchanged."
+				"Blue Rose charge shot, as in DMC5: level 2 takes 3 seconds and\n"
+				"level 3 takes 6. Level 2 hits with level 1's reaction, so only\n"
+				"level 3 has the big knockback. Level 2 keeps its damage."
 			);
 
 			ImGui::Text("");

@@ -337,6 +337,11 @@ export void ToggleNeroDMCVSplit(bool enable)
 // level 2 hit takes its reaction (attack levels, damage types, blown angle)
 // from level 1, so only level 3 knocks enemies away, as in DMC5. Damage and
 // everything else stay level 2's.
+// Charge time: Nero's shot picks level 3 / 2 / 1 from the "reached" flags
+// (+D) of command 0x26 / 0x24 / 0x21 (dmc4.exe+515B61). Those are gun hold
+// commands of 420 / 240 / 60 frames. The command recognizer's hold step
+// (dmc4.exe+53BA61, edi actor, ecx progress entry, esi step, word +A =
+// frames) is hooked so for Nero they need 180 / 360 frames (3 s / 6 s).
 namespaceStart(NeroColorUp);
 
 constexpr off_t hookOffs[] =
@@ -349,6 +354,21 @@ constexpr byte8 hookBytes[] =
 {
 	0x8D, 0xB8, 0xC0, 0x00, 0x00, 0x00, // lea edi,[eax+000000C0]
 };
+
+constexpr off_t holdOff = 0x53BA61;
+
+constexpr byte8 holdBytes[] =
+{
+	0x0F, 0xB7, 0x46, 0x0A,       // movzx eax,word ptr [esi+0A]
+	0xF3, 0x0F, 0x10, 0x49, 0x10, // movss xmm1,[ecx+10]
+};
+
+constexpr off_t progressOff = 0x27B4;
+constexpr off_t progressSize = 0x14;
+constexpr uint32 chargeLv2Command = 0x24;
+constexpr uint32 chargeLv3Command = 0x26;
+constexpr uint32 chargeLv2Frames = 180;
+constexpr uint32 chargeLv3Frames = 360;
 
 constexpr uint32 statusSize = 0x6C;
 constexpr uint32 chargeShotLv1 = 7;
@@ -510,11 +530,39 @@ byte8 * __cdecl OnStatus
 	return copy->data;
 }
 
-bool Matches(byte8 * addr)
+// Frames the hold step needs.
+uint32 __cdecl OnHoldFrames
+(
+	byte8 * step,
+	byte8 * actor,
+	byte8 * entry
+)
 {
-	for_all(index, sizeof(hookBytes))
+	uint32 frames = Field<uint16>(step, 0xA);
+
+	if (Field<uint32>(actor, 0x19AC) != CHARACTER::NERO)
 	{
-		if (addr[index] != hookBytes[index])
+		return frames;
+	}
+
+	if (entry == (actor + progressOff + (chargeLv2Command * progressSize)))
+	{
+		return chargeLv2Frames;
+	}
+
+	if (entry == (actor + progressOff + (chargeLv3Command * progressSize)))
+	{
+		return chargeLv3Frames;
+	}
+
+	return frames;
+}
+
+bool Matches(byte8 * addr, const byte8 * bytes, new_size_t size)
+{
+	for_all(index, size)
+	{
+		if (addr[index] != bytes[index])
 		{
 			return false;
 		}
@@ -530,14 +578,15 @@ export void Toggle(bool enable)
 	static bool run = false;
 	static bool ok = false;
 	static byte8 * hookFunc = 0;
+	static byte8 * holdFunc = 0;
 
 	if (!run)
 	{
-		ok = true;
+		ok = Matches((appBaseAddr + holdOff), holdBytes, sizeof(holdBytes));
 
 		for_all(index, countof(hookOffs))
 		{
-			if (!Matches(appBaseAddr + hookOffs[index]))
+			if (!Matches((appBaseAddr + hookOffs[index]), hookBytes, sizeof(hookBytes)))
 			{
 				ok = false;
 			}
@@ -573,6 +622,30 @@ export void Toggle(bool enable)
 			WriteCall((func.sect0 + 3), OnStatus);
 
 			hookFunc = func.addr;
+
+			backupHelper.Save((appBaseAddr + holdOff), sizeof(holdBytes));
+
+			// Replaces movzx eax,[esi+0A]; movss xmm1,[ecx+10].
+			constexpr byte8 holdSect0[] =
+			{
+				0x51,                         // push ecx
+				0x52,                         // push edx
+				0x51,                         // push ecx
+				0x57,                         // push edi
+				0x56,                         // push esi
+				0xE8, 0x00, 0x00, 0x00, 0x00, // call OnHoldFrames
+				0x83, 0xC4, 0x0C,             // add esp,0C
+				0x5A,                         // pop edx
+				0x59,                         // pop ecx
+				0xF3, 0x0F, 0x10, 0x49, 0x10, // movss xmm1,[ecx+10]
+				0xC3,                         // ret
+			};
+
+			auto holdFunction = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(holdSect0));
+			CopyMemory(holdFunction.sect0, holdSect0, sizeof(holdSect0));
+			WriteCall((holdFunction.sect0 + 5), OnHoldFrames);
+
+			holdFunc = holdFunction.addr;
 		}
 	}
 
@@ -581,6 +654,15 @@ export void Toggle(bool enable)
 	if (!ok)
 	{
 		return;
+	}
+
+	if (enable)
+	{
+		WriteCall((appBaseAddr + holdOff), holdFunc, 4);
+	}
+	else
+	{
+		backupHelper.Restore(appBaseAddr + holdOff);
 	}
 
 	for_all(index, countof(hookOffs))
