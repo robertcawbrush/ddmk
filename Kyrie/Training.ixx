@@ -1437,6 +1437,15 @@ constexpr off_t setStateSlots[] =
 	0xC7795C, // Dante vtable 0xC77728 + 0x234
 	0xC77E84, // second Dante vtable, same slot
 };
+// Resets Dante's air move limits; reason 4 also resets the Sky Star count
+// (actor+174C0), as an enemy step does.
+constexpr off_t resetAirOff    = 0x4DDBC0;
+constexpr off_t resetAirSlots[] =
+{
+	0xC779D4, // Dante vtable 0xC77728 + 0x2AC
+	0xC77EFC, // second Dante vtable, same slot
+};
+constexpr uint32 skyStarReason = 4;
 constexpr off_t moveUpdateOff  = 0x4F1E70;
 constexpr off_t moveUpdateSlots[] =
 {
@@ -1682,7 +1691,14 @@ void __cdecl OnSetState(byte8 * actor, byte8 * returnAddr, uint32 state)
 		return;
 	}
 
-	if (Field<uint32>(actor, 0x1A64) & 1)
+	// On the ground: the flag the game uses for the Sky Star reset
+	// (dmc4.exe+4DB286), or the state's ground flag.
+	auto ground = Field<byte8 *>(actor, 0x2470);
+	if
+	(
+		(Field<uint32>(actor, 0x1A64) & 1) ||
+		(ground && !Field<uint8>(ground, 0x34))
+	)
 	{
 		data->usedInAir = false;
 	}
@@ -1704,6 +1720,23 @@ void __cdecl OnSetState(byte8 * actor, byte8 * returnAddr, uint32 state)
 		Field<uint32>(actor, 0x1A60),
 		Field<float >(actor, 0x44  )
 	);
+}
+
+// Same reset as Sky Star: an enemy step (jump cancel) allows another flurry.
+void __fastcall ResetAir(byte8 * actor, void *, uint32 reason)
+{
+	auto data = enabled ? FindActor(actor) : 0;
+	if (data)
+	{
+		Log("Air Flurry: air reset reason %u", reason);
+
+		if (reason == skyStarReason)
+		{
+			data->usedInAir = false;
+		}
+	}
+
+	reinterpret_cast<void(__thiscall *)(byte8 *, uint32)>(appBaseAddr + resetAirOff)(actor, reason);
 }
 
 bool Matches(byte8 * addr, const byte8 * bytes, new_size_t size)
@@ -1782,6 +1815,40 @@ export void Toggle(bool enable)
 			{
 				backupHelper.Save(addr, 4);
 			}
+		}
+	}
+
+	static bool resetSlotOk[countof(resetAirSlots)] = {};
+
+	for_all(index, countof(resetAirSlots))
+	{
+		auto addr = (appBaseAddr + resetAirSlots[index]);
+
+		if (!run)
+		{
+			resetSlotOk[index] = (*reinterpret_cast<byte8 **>(addr) == (appBaseAddr + resetAirOff));
+			if (!resetSlotOk[index])
+			{
+				Log("%s: slot %X does not hold %X, not patched.", FUNC_NAME, resetAirSlots[index], resetAirOff);
+			}
+			else
+			{
+				backupHelper.Save(addr, 4);
+			}
+		}
+
+		if (!resetSlotOk[index])
+		{
+			continue;
+		}
+
+		if (enable)
+		{
+			Write<void *>(addr, ResetAir);
+		}
+		else
+		{
+			backupHelper.Restore(addr);
 		}
 	}
 
