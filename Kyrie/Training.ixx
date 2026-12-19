@@ -1033,6 +1033,31 @@ void __fastcall FrameUpdate(byte8 * actor, void *)
 		return;
 	}
 
+	// Test aid: log Nero's attack moves as they start, to find the sprint
+	// taunt (drop kick).
+	if (Field<uint32>(actor, 0x19AC) == CHARACTER::NERO)
+	{
+		static uint32 lastBank = 0;
+		static uint32 lastMove = 0;
+
+		auto bank = Field<uint32>(actor, 0x1A14);
+		auto move = Field<uint32>(actor, 0x1A74);
+		if
+		(
+			(bank != lastBank) ||
+			(move != lastMove)
+		)
+		{
+			lastBank = bank;
+			lastMove = move;
+
+			if (bank == attackBank)
+			{
+				Log("NeroAirTaunt: move %X starts (flags %X).", move, Field<uint32>(actor, 0x1A64));
+			}
+		}
+	}
+
 	// Hold the arc's position between move updates too.
 	auto data = FindActor(actor, false);
 	if
