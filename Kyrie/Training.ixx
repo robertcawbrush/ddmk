@@ -1501,8 +1501,9 @@ struct AirMove
 constexpr AirMove airMoves[] =
 {
 	{ "Flurry Kick", 1, { flurryMove, 0, 0 }, { false, false, false }, { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f } },
-	// Combo A straight and body blow, then a press for Shocking.
-	{ "Punches", 3, { 0x1A, 0x1B, shockingMove }, { true, false, false }, { punchSpeed, punchSpeed, 1.0f }, { punchMoveShare, punchMoveShare, 1.0f } },
+	// Combo A straight and body blow. (Shocking after them was cut: Rob
+	// wants that left to Swordmaster.)
+	{ "Punches", 2, { 0x1A, 0x1B, shockingMove }, { true, false, false }, { punchSpeed, punchSpeed, 1.0f }, { punchMoveShare, punchMoveShare, 1.0f } },
 };
 
 struct ActorData

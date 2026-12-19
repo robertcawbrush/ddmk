@@ -2188,8 +2188,7 @@ void DanteSection()
 				"hangs in the air while it plays. Once per jump; a jump cancel\n"
 				"or landing gives it back. The other input stays Full House.\n"
 				"Flurry Kick: the flurry kick from Combo B.\n"
-				"Punches: straight and body blow from Combo A, press again\n"
-				"for Shocking."
+				"Punches: straight and body blow from Combo A."
 			);
 
 			{
