@@ -655,16 +655,17 @@ constexpr uint32 tauntMove     = 0x2B;
 constexpr uint32 attackBank    = 12;
 constexpr uint32 fallState     = 0xB;
 constexpr uint32 stepReason    = 4;
-// The sail: a slow, high arc (DMC5's Ridin' High lasts seconds). Speed and
-// gravity are the last jump's scaled so the rise takes 4 times as long and
-// goes 1.5 times as high: time ratio a / b = 4, height ratio a^2 / b = 1.5.
-constexpr float  sailSpeedScale   = 0.375f;
-constexpr float  sailGravityScale = 0.09375f;
+// The sail: a slower, higher arc than a jump. Speed and gravity are the last
+// jump's scaled so the rise takes 2 times as long and goes 1.25 times as
+// high: time ratio a / b = 2, height ratio a^2 / b = 1.25. (4x was far too
+// long in game.)
+constexpr float  sailSpeedScale   = 0.625f;
+constexpr float  sailGravityScale = 0.3125f;
 // Sail down until falling this share of the start speed, then the normal fall.
 constexpr float  sailEndShare     = 0.75f;
 // Taunt animation speed during the sail; it holds still from part 2 on so
 // the drop kick pose stays and the stand-up at the end never plays.
-constexpr float  animSpeed        = 0.35f;
+constexpr float  animSpeed        = 0.5f;
 constexpr uint32 holdPart         = 2;
 constexpr uint32 maxFrames        = 900;
 constexpr new_size_t actorCount = 8;
@@ -1085,6 +1086,34 @@ void Update(byte8 * actor)
 	data->frames++;
 
 	auto part = Field<uint32>(actor, 0x1A18);
+
+	// Find the drop kick's full extension: log the motion frame as each part
+	// starts.
+	{
+		static uint32 loggedPart = 0xFFFFFFFF;
+		if (data->frames == 1)
+		{
+			loggedPart = 0xFFFFFFFF;
+		}
+
+		auto motion = Field<byte8 *>(actor, 0x301C);
+		if
+		(
+			motion &&
+			(part != loggedPart)
+		)
+		{
+			loggedPart = part;
+
+			Log
+			(
+				"NeroAirTaunt: part %u at motion frame %g (update %u).",
+				part,
+				Field<float>(motion, 0x4C),
+				data->frames
+			);
+		}
+	}
 
 	// Part 0 zeroed the speeds on this update; now push up.
 	if
