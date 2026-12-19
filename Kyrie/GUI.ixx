@@ -1977,11 +1977,8 @@ void DanteSection()
 			ResetConfig(linkedDashes);
 			ToggleLinkedDashes(activeConfig.linkedDashes);
 
-			ResetConfig(featherComboChain);
-			FeatherCombo::SetChain(activeConfig.featherComboChain);
-
-			ResetConfig(featherCombo);
-			FeatherCombo::Toggle(activeConfig.featherCombo);
+			ResetConfig(airFlurry);
+			AirFlurry::Toggle(activeConfig.airFlurry);
 		}
 		ImGui::Text("");
 
@@ -2169,49 +2166,22 @@ void DanteSection()
 			(
 				GUI_Checkbox2
 				(
-					"Gilgamesh Feather Combo",
-					activeConfig.featherCombo,
-					queuedConfig.featherCombo
+					"Gilgamesh Air Flurry Kick",
+					activeConfig.airFlurry,
+					queuedConfig.airFlurry
 				)
 			)
 			{
-				FeatherCombo::Toggle(activeConfig.featherCombo);
+				AirFlurry::Toggle(activeConfig.airFlurry);
 			}
 			ImGui::SameLine();
 			TooltipHelper
 			(
 				"(?)",
-				"With Gilgamesh, lock-on + melee in the air starts a combo that\n"
-				"hangs in the air. Air melee without lock-on is still Full House.\n"
-				"Punches: straight, then body blow by itself; melee again for an\n"
-				"overhead punch down (Shocking).\n"
-				"Kicks: flurry kick; melee again for the two roundhouses.\n"
-				"Built from DMC4's own Gilgamesh moves."
+				"With Gilgamesh, lock-on + melee in the air does the flurry kick\n"
+				"(from Combo B) and Dante hangs in the air while it plays.\n"
+				"Air melee without lock-on is still Full House."
 			);
-
-			{
-				static const char * featherComboChainNames[] =
-				{
-					"Punches",
-					"Kicks",
-				};
-
-				ImGui::PushItemWidth(150);
-				if
-				(
-					GUI_Combo2
-					(
-						"Feather Combo Moves",
-						featherComboChainNames,
-						activeConfig.featherComboChain,
-						queuedConfig.featherComboChain
-					)
-				)
-				{
-					FeatherCombo::SetChain(activeConfig.featherComboChain);
-				}
-				ImGui::PopItemWidth();
-			}
 
 			ImGui::Text("");
 			ImGui::TreePop();

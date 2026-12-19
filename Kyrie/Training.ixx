@@ -1377,45 +1377,48 @@ namespaceEnd();
 
 
 
-// Feather Combo
-// DMC5's air Balrog Feather Combo on Gilgamesh, built from Gilgamesh's own
-// DMC4 moves (names and ids from dmc4_hook's ATCK_ID list, MIT,
-// github.com/muhopensores/dmc4_hook, src/sdk/ReClass_Internal.hpp).
-// In the air, lock-on + melee starts a chain; without lock-on, air melee is
-// still Full House. Two chains:
-//   Punches: straight (0x1A, Combo A1), then body blow (0x1B, Combo A2) by
-//            itself; melee again does Shocking (0x25, air punch down).
-//   Kicks:   flurry kick (0x1E, Combo B1); melee again does Whirlwind (0x1F,
-//            Combo B2, the two roundhouses).
+// Air Flurry Kick
+// Gilgamesh's flurry kick (move 0x1E, Combo B1, "GM_HYAKURETSU" in
+// dmc4_hook's ATCK_ID list, MIT, github.com/muhopensores/dmc4_hook,
+// src/sdk/ReClass_Internal.hpp) as an air attack: in the air, lock-on + melee
+// does the flurry kick and Dante hangs in the air while it plays. Without
+// lock-on, air melee is still Full House. Started as a try at DMC5's air
+// Balrog Feather Combo; notes on the other moves tried are at the end.
 //
 // Gilgamesh's plain air melee is Full House, move 0x20 (attack table entry
 // 32), with or without lock-on (actor+1920 held buttons, lock-on 0x10).
 // Every Dante attack starts through dmc4.exe+4CBC50 (eax actor, ecx move), so
-// a jump there swaps 0x20 for the chain's first move when lock-on is held, or
-// for the next step while the chain is playing.
+// a jump there swaps 0x20 for 0x1E when lock-on is held.
 //
-// The chain runs in Dante's per-frame attack update, vtable slot 0x390
-// (dmc4.exe+4F1E70, switch on the move id at actor+1A74). Ground moves set
-// actor+1A60 bit 1, which pulls Dante to the floor (dmc4.exe+4C8B92), and
-// gravity still applies in bank 12, so during ground moves the bit is cleared
-// and Dante's height (actor+44) is held with no vertical speed (actor+11F4).
-// The melee cancel window (actor+3874+3*2C) goes from 0 to 1 near the end of
-// a punch (seen in game), so a non-zero window counts as open. Holding melee
-// charges Gilgamesh moves (part 1 tests actor+1920 bit 1, e.g.
-// dmc4.exe+4F88E3), so the held bit is cleared before each update of a chain
-// step. A step that waits for a press only moves on when the window opens or
-// the step ends by itself; the flurry kick loops in part 1 for a while.
+// The flurry is a ground move, so in the air: it sets actor+1A60 bit 1, which
+// pulls Dante to the floor (dmc4.exe+4C8B92), gravity keeps running in bank
+// 12, and holding melee charges it (part 1 tests actor+1920 bit 1, e.g.
+// dmc4.exe+4F88E3). Dante's per-frame attack update, vtable slot 0x390
+// (dmc4.exe+4F1E70, switch on the move id at actor+1A74), is wrapped: before
+// it the held melee bit is cleared, after it the floor bit is cleared and
+// Dante's height (actor+44) is held with no vertical speed (actor+11F4).
+//
+// Notes from the Feather Combo tries (2026-12-19, in game):
+// - Hook / uppercut / overhead was 0x1B, Beast Uppercut 0x27, Shocking 0x25.
+//   Beast Uppercut was too slow. Straight 0x1A into body blow 0x1B worked but
+//   looks grounded (Dante walks in the air); speeding it up may help.
+// - Whirlwind 0x1F (Combo B2, two roundhouses) has potential, but its first
+//   kick should lose its knockback (keep it on the second); it may want
+//   speeding up too.
+// - The melee cancel window (actor+3874+3*2C) goes 0 -> 1 near the end of a
+//   punch, so non-zero means open there.
+// - A jump cancel changes state without going through the attack update, so
+//   chain state has to be checked (bank 12 and the expected move) when the
+//   next attack starts.
 
-namespaceStart(FeatherCombo);
+namespaceStart(AirFlurry);
 
 constexpr uint32 meleeButton    = 1;
 constexpr uint32 lockOnButton   = 0x10;
 constexpr uint32 fullHouseMove  = 0x20;
-constexpr uint32 shockingMove   = 0x25;
+constexpr uint32 flurryMove     = 0x1E;
 constexpr uint32 gilgameshId    = 5;
 constexpr uint32 attackBank     = 12;
-constexpr uint32 minFrames      = 6;
-constexpr uint32 maxAutoFrames  = 45;
 constexpr uint32 maxHoverFrames = 90;
 constexpr new_size_t actorCount = 8;
 
@@ -1441,46 +1444,20 @@ constexpr byte8 startAttackBytes[] =
 	0x8B, 0xF8, // mov edi,eax
 };
 
-struct Chain
-{
-	const char * name;
-	uint32 count;
-	uint32 moves[3];
-	// Step index -> the next step starts by itself, without a press.
-	bool autoNext[3];
-};
-
-constexpr Chain chains[] =
-{
-	{ "Punches", 3, { 0x1A, 0x1B, shockingMove }, { true , false, false } },
-	{ "Kicks"  , 2, { 0x1E, 0x1F, 0            }, { false, false, false } },
-};
-
 struct ActorData
 {
 	byte8 * actor;
-	uint32  step; // 0 none, else index + 1
 	uint32  frames;
-	bool    pending;
 	float   holdY;
 };
 
 ActorData actors[actorCount] = {};
 bool enabled = false;
-uint32 chainIndex = 0;
-
-typedef void(__cdecl * StartAttack_t)(byte8 * actor, uint32 move);
-StartAttack_t StartAttack = 0;
 
 template <typename T>
 T & Field(byte8 * addr, off_t off)
 {
 	return *reinterpret_cast<T *>(addr + off);
-}
-
-const Chain & CurrentChain()
-{
-	return chains[(chainIndex < countof(chains)) ? chainIndex : 0];
 }
 
 ActorData * FindActor(byte8 * actor)
@@ -1496,83 +1473,25 @@ ActorData * FindActor(byte8 * actor)
 	return 0;
 }
 
-ActorData * NewActor(byte8 * actor)
-{
-	auto data = FindActor(actor);
-	if (!data)
-	{
-		data = FindActor(0);
-	}
-
-	if (data)
-	{
-		*data = {};
-		data->actor = actor;
-	}
-
-	return data;
-}
-
 void LogMove(const char * what, byte8 * actor, uint32 move)
 {
 	Log
 	(
-		"Feather Combo: %s move %X (was %X, bank %u, flags %X, y %g, vy %g)",
+		"Air Flurry: %s move %X (was %X, bank %u, part %u, flags %X, y %g, vy %g)",
 		what,
 		move,
 		Field<uint32>(actor, 0x1A74),
 		Field<uint32>(actor, 0x1A14),
+		Field<uint32>(actor, 0x1A18),
 		Field<uint32>(actor, 0x1A64),
 		Field<float >(actor, 0x44  ),
 		Field<float >(actor, 0x11F4)
 	);
 }
 
-// Moves to step index (0-based) and returns its move.
-uint32 Begin(byte8 * actor, ActorData & data, uint32 index)
-{
-	data.step    = (index + 1);
-	data.frames  = 0;
-	data.pending = false;
-	data.holdY   = Field<float>(actor, 0x44);
-
-	return CurrentChain().moves[index];
-}
-
-bool HasNext(const ActorData & data)
-{
-	return (data.step && (data.step < CurrentChain().count));
-}
-
-bool IsGroundMove(uint32 move)
-{
-	return (move != shockingMove);
-}
-
 // Called for every attack start. Returns the move to start instead.
 uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 {
-	// Test build: log every Dante attack start.
-	if
-	(
-		enabled &&
-		(Field<uint32>(actor, 0x19AC) == CHARACTER::DANTE)
-	)
-	{
-		Log
-		(
-			"Feather Combo: start %X (held %X, weapon %u, bank %u, part %u, move %X, flags %X, y %g)",
-			move,
-			Field<uint32>(actor, 0x1920),
-			Field<uint32>(actor, 0x23A4),
-			Field<uint32>(actor, 0x1A14),
-			Field<uint32>(actor, 0x1A18),
-			Field<uint32>(actor, 0x1A74),
-			Field<uint32>(actor, 0x1A64),
-			Field<float >(actor, 0x44  )
-		);
-	}
-
 	if
 	(
 		!enabled ||
@@ -1585,20 +1504,6 @@ uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 	}
 
 	auto data = FindActor(actor);
-
-	// Melee during the chain: next step.
-	if
-	(
-		data &&
-		HasNext(*data)
-	)
-	{
-		auto next = Begin(actor, *data, data->step);
-		LogMove("next step (press)", actor, next);
-
-		return next;
-	}
-
 	if (data)
 	{
 		*data = {};
@@ -1610,47 +1515,36 @@ uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 		return move;
 	}
 
-	data = NewActor(actor);
+	data = FindActor(0);
 	if (!data)
 	{
 		return move;
 	}
 
-	auto first = Begin(actor, *data, 0);
-	LogMove(CurrentChain().name, actor, first);
+	data->actor = actor;
+	data->holdY = Field<float>(actor, 0x44);
 
-	return first;
-}
+	LogMove("Full House ->", actor, flurryMove);
 
-bool MeleeWindowOpen(byte8 * actor)
-{
-	return (Field<uint32>(actor, (0x3874 + (3 * 0x2C))) != 0);
+	return flurryMove;
 }
 
 void Update(byte8 * actor)
 {
 	auto data = FindActor(actor);
-	if
-	(
-		!data ||
-		!data->step
-	)
+	if (!data)
 	{
 		return;
 	}
 
-	auto & chain = CurrentChain();
-	auto index = (data->step - 1);
-	auto expected = chain.moves[index];
 	auto move = Field<uint32>(actor, 0x1A74);
 
-	// Test build: trace the first frames of each step.
-	if (data->frames < 40)
+	// Test build: trace the flurry.
+	if (data->frames < 120)
 	{
 		Log
 		(
-			"Feather Combo: step %u frame %u move %X bank %u part %u flags %X/%X window %u y %g vy %g",
-			data->step,
+			"Air Flurry: frame %u move %X bank %u part %u flags %X/%X window %u y %g vy %g",
 			data->frames,
 			move,
 			Field<uint32>(actor, 0x1A14),
@@ -1666,27 +1560,10 @@ void Update(byte8 * actor)
 	if
 	(
 		(Field<uint32>(actor, 0x1A14) != attackBank) ||
-		(move != expected)
+		(move != flurryMove)
 	)
 	{
-		// The step ended by itself after a press: do the next one if Dante
-		// is still in the air.
-		if
-		(
-			HasNext(*data) &&
-			data->pending &&
-			(Field<uint32>(actor, 0x1A64) & 2) &&
-			!(Field<uint32>(actor, 0x1A64) & 1)
-		)
-		{
-			auto next = Begin(actor, *data, data->step);
-			LogMove("step ended -> next step", actor, next);
-			StartAttack(actor, next);
-
-			return;
-		}
-
-		LogMove("chain ended", actor, move);
+		LogMove("ended", actor, move);
 		*data = {};
 
 		return;
@@ -1694,73 +1571,25 @@ void Update(byte8 * actor)
 
 	data->frames++;
 
-	// Hang in the air during ground moves.
-	if
-	(
-		IsGroundMove(expected) &&
-		(data->frames <= maxHoverFrames)
-	)
+	// Hang in the air.
+	if (data->frames <= maxHoverFrames)
 	{
 		Field<uint32>(actor, 0x1A60) &= ~1u;
 		Field<float >(actor, 0x44  ) = data->holdY;
 		Field<float >(actor, 0x11F4) = 0.0f;
 	}
-
-	if (!HasNext(*data))
-	{
-		return;
-	}
-
-	if (data->frames < minFrames)
-	{
-		return;
-	}
-
-	if (Field<uint32>(actor, 0x1924) & meleeButton)
-	{
-		data->pending = true;
-	}
-
-	bool go = false;
-
-	if (chain.autoNext[index])
-	{
-		go =
-		(
-			MeleeWindowOpen(actor) ||
-			(data->frames >= maxAutoFrames)
-		);
-	}
-	else if (data->pending)
-	{
-		go = MeleeWindowOpen(actor);
-	}
-
-	if (!go)
-	{
-		return;
-	}
-
-	auto next = Begin(actor, *data, data->step);
-	LogMove("next step", actor, next);
-	StartAttack(actor, next);
 }
 
 void __fastcall MoveUpdate(byte8 * actor, void *)
 {
-	// No charging during a chain step: drop the held melee bit.
-	if (enabled)
+	if
+	(
+		enabled &&
+		FindActor(actor)
+	)
 	{
-		auto data = FindActor(actor);
-		if
-		(
-			data &&
-			data->step &&
-			IsGroundMove(CurrentChain().moves[data->step - 1])
-		)
-		{
-			Field<uint32>(actor, 0x1920) &= ~meleeButton;
-		}
+		// No charging in the air: drop the held melee bit.
+		Field<uint32>(actor, 0x1920) &= ~meleeButton;
 	}
 
 	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + moveUpdateOff)(actor);
@@ -1785,7 +1614,7 @@ void __cdecl OnSetState(byte8 * actor, byte8 * returnAddr, uint32 state)
 
 	Log
 	(
-		"Feather Combo: SetState %X from dmc4.exe+%X (bank %u, part %u, move %X, flags %X/%X, y %g)",
+		"Air Flurry: SetState %X from dmc4.exe+%X (bank %u, part %u, move %X, flags %X/%X, y %g)",
 		state,
 		static_cast<uint32>(returnAddr - appBaseAddr),
 		Field<uint32>(actor, 0x1A14),
@@ -1823,22 +1652,6 @@ export void Toggle(bool enable)
 
 	if (!run)
 	{
-		{
-			constexpr byte8 sect0[] =
-			{
-				0x8B, 0x44, 0x24, 0x04,       // mov eax,[esp+04]
-				0x8B, 0x4C, 0x24, 0x08,       // mov ecx,[esp+08]
-				0x6A, 0xFF,                   // push -01
-				0xE8, 0x00, 0x00, 0x00, 0x00, // call dmc4.exe+4CBC50
-				0xC3,                         // ret
-			};
-
-			auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
-			CopyMemory(func.sect0, sect0, sizeof(sect0));
-			WriteCall((func.sect0 + 0xA), startAddr);
-
-			StartAttack = reinterpret_cast<StartAttack_t>(func.addr);
-		}
 
 		startOk = Matches(startAddr, startAttackBytes, sizeof(startAttackBytes));
 		if (!startOk)
@@ -1992,16 +1805,6 @@ export void Toggle(bool enable)
 		{
 			backupHelper.Restore(addr);
 		}
-	}
-}
-
-export void SetChain(uint32 index)
-{
-	chainIndex = (index < countof(chains)) ? index : 0;
-
-	for_all(actorIndex, actorCount)
-	{
-		actors[actorIndex] = {};
 	}
 }
 
