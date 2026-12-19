@@ -819,6 +819,280 @@ namespaceEnd();
 
 
 
+// Mustang Height
+// Mustang is Dante state 0x29 (dmc4.exe+4EF980, motion 0x111). A Trickster
+// dash (state 0x24) that runs into an enemy sets actor+17515
+// (dmc4.exe+4DAF56), and the dash's last part switches to 0x29 while style is
+// held (dmc4.exe+4EDF1B). The rise comes from the motion itself. Part 0
+// zeroes the speeds (dmc4.exe+4EFA3C writes actor+11F4). Part 3
+// (dmc4.exe+4EFC07) waits for the rise to end, then sets gravity actor+1204
+// from the gravity table (dmc4.exe+4EFC41), and Dante flies under gravity.
+//
+// To raise the height, Dante's height (actor+44) is stored at the start. When
+// gravity is set he has risen `rise` and is still going up at speed v, so the
+// normal peak is rise + v^2 / (2 * -gravity). His speed is replaced with the
+// one that reaches scale times that peak:
+// v' = sqrt(2 * -gravity * (scale * peak - rise)).
+
+namespaceStart(MustangHeight);
+
+constexpr new_size_t actorCount = 8;
+float heightScale = 1.0f;
+
+constexpr off_t startOff = 0x4EFA3C;
+constexpr off_t riseOff  = 0x4EFC41;
+
+constexpr byte8 startBytes[] =
+{
+	0xF3, 0x0F, 0x11, 0x83, 0xF4, 0x11, 0x00, 0x00, // movss [ebx+000011F4],xmm0
+};
+
+constexpr byte8 riseBytes[] =
+{
+	0xD9, 0x9B, 0x04, 0x12, 0x00, 0x00, // fstp dword ptr [ebx+00001204]
+};
+
+struct ActorData
+{
+	byte8 * actor;
+	float   startY;
+};
+
+ActorData actors[actorCount] = {};
+
+template <typename T>
+T & Field(byte8 * addr, off_t off)
+{
+	return *reinterpret_cast<T *>(addr + off);
+}
+
+ActorData * FindActor(byte8 * actor)
+{
+	for_all(index, actorCount)
+	{
+		if (actors[index].actor == actor)
+		{
+			return &actors[index];
+		}
+	}
+
+	return 0;
+}
+
+float SquareRoot(float value)
+{
+	if (value <= 0.0f)
+	{
+		return 0.0f;
+	}
+
+	float result = (value > 1.0f) ? value : 1.0f;
+	for_all(index, 32)
+	{
+		result = (0.5f * (result + (value / result)));
+	}
+
+	return result;
+}
+
+void __cdecl OnStart(byte8 * actor)
+{
+	if (Field<uint32>(actor, 0x19AC) != CHARACTER::DANTE)
+	{
+		return;
+	}
+
+	auto data = FindActor(actor);
+	if (!data)
+	{
+		data = FindActor(0);
+	}
+
+	if (!data)
+	{
+		return;
+	}
+
+	data->actor  = actor;
+	data->startY = Field<float>(actor, 0x44);
+}
+
+void __cdecl OnRise(byte8 * actor)
+{
+	auto data = FindActor(actor);
+	if (!data)
+	{
+		return;
+	}
+
+	auto rise = (Field<float>(actor, 0x44) - data->startY);
+
+	*data = {};
+
+	auto gravity = Field<float>(actor, 0x1204);
+	auto & velocity = Field<float>(actor, 0x11F4);
+
+	if
+	(
+		(rise <= 0.0f) ||
+		(gravity >= 0.0f)
+	)
+	{
+		return;
+	}
+
+	// Dante is still going up when gravity starts, so the normal peak is the
+	// rise so far plus the climb left at the current speed: v^2 / (2 * -g).
+	auto speed = (velocity > 0.0f) ? velocity : 0.0f;
+	auto peak = (rise + ((speed * speed) / (2.0f * -gravity)));
+
+	// Speed that reaches heightScale times that peak instead.
+	auto climb = ((peak * heightScale) - rise);
+	if (climb > 0.0f)
+	{
+		auto newSpeed = SquareRoot(2.0f * -gravity * climb);
+		if (newSpeed > speed)
+		{
+			velocity = newSpeed;
+		}
+	}
+
+	Log("Mustang %gx: normal peak %g, new peak %g (speed %g -> %g)", heightScale, peak, (peak * heightScale), speed, velocity);
+}
+
+bool Matches(byte8 * addr, const byte8 * bytes, new_size_t size)
+{
+	for_all(index, size)
+	{
+		if (addr[index] != bytes[index])
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+export void Toggle(bool enable)
+{
+	LogFunction(enable);
+
+	static bool run = false;
+	static bool ok = false;
+	static byte8 * startFunc = 0;
+	static byte8 * riseFunc = 0;
+
+	if (!run)
+	{
+		ok =
+		(
+			Matches((appBaseAddr + startOff), startBytes, sizeof(startBytes)) &&
+			Matches((appBaseAddr + riseOff ), riseBytes , sizeof(riseBytes ))
+		);
+
+		if (!ok)
+		{
+			Log("%s: unexpected bytes, not patched.", FUNC_NAME);
+		}
+		else
+		{
+			backupHelper.Save((appBaseAddr + startOff), sizeof(startBytes));
+			backupHelper.Save((appBaseAddr + riseOff ), sizeof(riseBytes ));
+
+			{
+				// xmm0 is used again right after, so keep it.
+				constexpr byte8 sect0[] =
+				{
+					0xF3, 0x0F, 0x11, 0x83, 0xF4, 0x11, 0x00, 0x00, // movss [ebx+000011F4],xmm0
+					0x83, 0xEC, 0x10,                               // sub esp,10
+					0x0F, 0x11, 0x04, 0x24,                         // movups [esp],xmm0
+					0x60,                                           // pushad
+					0x53,                                           // push ebx
+					0xE8, 0x00, 0x00, 0x00, 0x00,                   // call OnStart
+					0x83, 0xC4, 0x04,                               // add esp,04
+					0x61,                                           // popad
+					0x0F, 0x10, 0x04, 0x24,                         // movups xmm0,[esp]
+					0x83, 0xC4, 0x10,                               // add esp,10
+					0xC3,                                           // ret
+				};
+
+				auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+				CopyMemory(func.sect0, sect0, sizeof(sect0));
+				WriteCall((func.sect0 + 0x11), OnStart);
+
+				startFunc = func.addr;
+			}
+
+			{
+				constexpr byte8 sect0[] =
+				{
+					0xD9, 0x9B, 0x04, 0x12, 0x00, 0x00, // fstp dword ptr [ebx+00001204]
+					0x60,                               // pushad
+					0x53,                               // push ebx
+					0xE8, 0x00, 0x00, 0x00, 0x00,       // call OnRise
+					0x83, 0xC4, 0x04,                   // add esp,04
+					0x61,                               // popad
+					0xC3,                               // ret
+				};
+
+				auto func = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(sect0));
+				CopyMemory(func.sect0, sect0, sizeof(sect0));
+				WriteCall((func.sect0 + 8), OnRise);
+
+				riseFunc = func.addr;
+			}
+		}
+	}
+
+	run = true;
+
+	if (!ok)
+	{
+		return;
+	}
+
+	if (enable)
+	{
+		WriteCall((appBaseAddr + startOff), startFunc, 3);
+		WriteCall((appBaseAddr + riseOff ), riseFunc , 1);
+	}
+	else
+	{
+		backupHelper.Restore(appBaseAddr + startOff);
+		backupHelper.Restore(appBaseAddr + riseOff );
+
+		for_all(index, actorCount)
+		{
+			actors[index] = {};
+		}
+	}
+}
+
+export void Set(uint32 index)
+{
+	constexpr float scales[] =
+	{
+		1.0f,
+		1.25f,
+		1.5f,
+		1.75f,
+		2.0f,
+	};
+
+	if (index >= countof(scales))
+	{
+		index = 0;
+	}
+
+	heightScale = scales[index];
+
+	Toggle(index != 0);
+}
+
+namespaceEnd();
+
+
+
 // Ground Trick
 // DMC5's Trickster move: hold lock-on, back then forward + style. Dante
 // tricks to the enemy like Air Trick but comes out on the ground.

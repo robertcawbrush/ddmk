@@ -159,6 +159,9 @@ export struct Config
 	bool airTauntEcstasy = false;
 	// Devil Trigger allows three Sky Stars per jump instead of two.
 	bool threeSkyStars = false;
+	// Mustang (Trickster dash into an enemy) height: 0 normal, 1 1.25x,
+	// 2 1.5x, 3 1.75x, 4 2x.
+	uint32 mustangHeight = 1;
 	// Lock-on, back then forward + style does DMC5's Ground Trick.
 	bool groundTrick = false;
 	// Trickster dashes link outside Devil Trigger too.
@@ -439,6 +442,7 @@ void CreateMembers(Config & Prep_arg(config))
 	CreateArray<bool, 4>(member, "darkslayerDoubleTap", config.darkslayerDoubleTap);
 	Create<bool >(member, "airTauntEcstasy"    , config.airTauntEcstasy    );
 	Create<bool >(member, "threeSkyStars"      , config.threeSkyStars      );
+	Create<uint32>(member, "mustangHeight"     , config.mustangHeight      );
 	Create<bool >(member, "groundTrick"        , config.groundTrick        );
 	Create<bool >(member, "linkedDashes"       , config.linkedDashes       );
 	Create<float>(member, "globalScale"        , config.globalScale        );
@@ -653,6 +657,7 @@ void ToJSON(Config & Prep_arg(config))
 	SetArray<bool, 4>(member["darkslayerDoubleTap"], config.darkslayerDoubleTap);
 	Set<bool >(member["airTauntEcstasy"    ], config.airTauntEcstasy    );
 	Set<bool >(member["threeSkyStars"      ], config.threeSkyStars      );
+	Set<uint32>(member["mustangHeight"     ], config.mustangHeight      );
 	Set<bool >(member["groundTrick"        ], config.groundTrick        );
 	Set<bool >(member["linkedDashes"       ], config.linkedDashes       );
 	Set<float>(member["globalScale"        ], config.globalScale        );
@@ -859,6 +864,7 @@ void ToConfig(Config & Prep_arg(config))
 	GetArray<bool, 4>(config.darkslayerDoubleTap, member["darkslayerDoubleTap"]);
 	config.airTauntEcstasy     = Get<bool >(member["airTauntEcstasy"    ]);
 	config.threeSkyStars       = Get<bool >(member["threeSkyStars"      ]);
+	config.mustangHeight       = Get<uint32>(member["mustangHeight"     ]);
 	config.groundTrick         = Get<bool >(member["groundTrick"        ]);
 	config.linkedDashes        = Get<bool >(member["linkedDashes"       ]);
 	config.globalScale         = Get<float>(member["globalScale"        ]);
