@@ -655,8 +655,9 @@ constexpr uint32 tauntMove     = 0x2B;
 constexpr uint32 attackBank    = 12;
 constexpr uint32 fallState     = 0xB;
 constexpr uint32 stepReason    = 4;
-// After the apex, drop into the normal fall after this many updates.
-constexpr uint32 fallAfter     = 20;
+// Drop into the normal fall at the apex: the taunt's end (Nero standing up)
+// looked wrong in the air (Rob, in game).
+constexpr uint32 fallAfter     = 1;
 constexpr uint32 maxFrames     = 300;
 constexpr new_size_t actorCount = 8;
 
