@@ -2183,7 +2183,7 @@ void DanteSection()
 				"(?)",
 				"With Gilgamesh, lock-on + melee in the air starts a combo that\n"
 				"hangs in the air. Air melee without lock-on is still Full House.\n"
-				"Punches: hook, then uppercut by itself; melee again for an\n"
+				"Punches: straight, then body blow by itself; melee again for an\n"
 				"overhead punch down (Shocking).\n"
 				"Kicks: flurry kick; melee again for the two roundhouses.\n"
 				"Built from DMC4's own Gilgamesh moves."

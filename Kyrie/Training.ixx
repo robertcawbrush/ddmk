@@ -1383,8 +1383,8 @@ namespaceEnd();
 // github.com/muhopensores/dmc4_hook, src/sdk/ReClass_Internal.hpp).
 // In the air, lock-on + melee starts a chain; without lock-on, air melee is
 // still Full House. Two chains:
-//   Punches: hook (0x1B, Combo A2), then Beast Uppercut (0x27) by itself;
-//            melee again does Shocking (0x25, air punch down).
+//   Punches: straight (0x1A, Combo A1), then body blow (0x1B, Combo A2) by
+//            itself; melee again does Shocking (0x25, air punch down).
 //   Kicks:   flurry kick (0x1E, Combo B1); melee again does Whirlwind (0x1F,
 //            Combo B2, the two roundhouses).
 //
@@ -1400,7 +1400,11 @@ namespaceEnd();
 // gravity still applies in bank 12, so during ground moves the bit is cleared
 // and Dante's height (actor+44) is held with no vertical speed (actor+11F4).
 // The melee cancel window (actor+3874+3*2C) goes from 0 to 1 near the end of
-// the hook (seen in game), so a non-zero window counts as open.
+// a punch (seen in game), so a non-zero window counts as open. Holding melee
+// charges Gilgamesh moves (part 1 tests actor+1920 bit 1, e.g.
+// dmc4.exe+4F88E3), so the held bit is cleared before each update of a chain
+// step. A step that waits for a press only moves on when the window opens or
+// the step ends by itself; the flurry kick loops in part 1 for a while.
 
 namespaceStart(FeatherCombo);
 
@@ -1412,7 +1416,6 @@ constexpr uint32 gilgameshId    = 5;
 constexpr uint32 attackBank     = 12;
 constexpr uint32 minFrames      = 6;
 constexpr uint32 maxAutoFrames  = 45;
-constexpr uint32 maxPressFrames = 30;
 constexpr uint32 maxHoverFrames = 90;
 constexpr new_size_t actorCount = 8;
 
@@ -1449,7 +1452,7 @@ struct Chain
 
 constexpr Chain chains[] =
 {
-	{ "Punches", 3, { 0x1B, 0x27, shockingMove }, { true , false, false } },
+	{ "Punches", 3, { 0x1A, 0x1B, shockingMove }, { true , false, false } },
 	{ "Kicks"  , 2, { 0x1E, 0x1F, 0            }, { false, false, false } },
 };
 
@@ -1666,6 +1669,23 @@ void Update(byte8 * actor)
 		(move != expected)
 	)
 	{
+		// The step ended by itself after a press: do the next one if Dante
+		// is still in the air.
+		if
+		(
+			HasNext(*data) &&
+			data->pending &&
+			(Field<uint32>(actor, 0x1A64) & 2) &&
+			!(Field<uint32>(actor, 0x1A64) & 1)
+		)
+		{
+			auto next = Begin(actor, *data, data->step);
+			LogMove("step ended -> next step", actor, next);
+			StartAttack(actor, next);
+
+			return;
+		}
+
 		LogMove("chain ended", actor, move);
 		*data = {};
 
@@ -1691,14 +1711,14 @@ void Update(byte8 * actor)
 		return;
 	}
 
-	if (Field<uint32>(actor, 0x1924) & meleeButton)
-	{
-		data->pending = true;
-	}
-
 	if (data->frames < minFrames)
 	{
 		return;
+	}
+
+	if (Field<uint32>(actor, 0x1924) & meleeButton)
+	{
+		data->pending = true;
 	}
 
 	bool go = false;
@@ -1713,11 +1733,7 @@ void Update(byte8 * actor)
 	}
 	else if (data->pending)
 	{
-		go =
-		(
-			MeleeWindowOpen(actor) ||
-			(data->frames >= maxPressFrames)
-		);
+		go = MeleeWindowOpen(actor);
 	}
 
 	if (!go)
@@ -1732,6 +1748,21 @@ void Update(byte8 * actor)
 
 void __fastcall MoveUpdate(byte8 * actor, void *)
 {
+	// No charging during a chain step: drop the held melee bit.
+	if (enabled)
+	{
+		auto data = FindActor(actor);
+		if
+		(
+			data &&
+			data->step &&
+			IsGroundMove(CurrentChain().moves[data->step - 1])
+		)
+		{
+			Field<uint32>(actor, 0x1920) &= ~meleeButton;
+		}
+	}
+
 	reinterpret_cast<void(__thiscall *)(byte8 *)>(appBaseAddr + moveUpdateOff)(actor);
 
 	if (enabled)
