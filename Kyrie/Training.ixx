@@ -679,6 +679,11 @@ struct ActorData
 	uint32  fallingFrames;
 	float   speed;
 	float   gravity;
+	// Height and vertical speed driven here (in game the taunt dropped
+	// Nero quickly when only actor+11F4 was set).
+	float   y;
+	float   vy;
+	float   startY;
 };
 
 ActorData actors[actorCount] = {};
@@ -947,7 +952,9 @@ void Update(byte8 * actor)
 	{
 		data->boostPending = false;
 
-		Field<float>(actor, 0x11F4) = data->speed;
+		data->y      = Field<float>(actor, 0x44);
+		data->startY = data->y;
+		data->vy     = data->speed;
 	}
 
 	if (data->boostPending)
@@ -955,11 +962,29 @@ void Update(byte8 * actor)
 		return;
 	}
 
-	// Jump gravity throughout (part 3 sets the taunt's own), no taunt slide,
-	// no floor pull (dmc4.exe+4C8B92).
-	Field<float>(actor, 0x1204) = data->gravity;
-	Field<float>(actor, 0x2400) = 0.0f;
-	Field<uint32>(actor, 0x1A60) &= ~1u;
+	// Move Nero along the jump arc here and keep the game's own vertical
+	// speed and gravity at 0. Also no taunt slide and no floor pull
+	// (dmc4.exe+4C8B92). actor+1C is the update's time step.
+	{
+		auto dt = Field<float>(actor, 0x1C);
+		if
+		(
+			!(dt > 0.0f) ||
+			(dt > 4.0f)
+		)
+		{
+			dt = 1.0f;
+		}
+
+		data->y  += (data->vy * dt);
+		data->vy += (data->gravity * dt);
+
+		Field<float>(actor, 0x44)   = data->y;
+		Field<float>(actor, 0x11F4) = 0.0f;
+		Field<float>(actor, 0x1204) = 0.0f;
+		Field<float>(actor, 0x2400) = 0.0f;
+		Field<uint32>(actor, 0x1A60) &= ~1u;
+	}
 
 	// Open every cancel window, melee (3) included for Exceed.
 	for_all(index, 4)
@@ -967,18 +992,26 @@ void Update(byte8 * actor)
 		Field<uint32>(actor, (0x3874 + (index * 0x2C))) = 2;
 	}
 
-	if (Field<float>(actor, 0x11F4) <= 0.0f)
+	if (data->vy <= 0.0f)
 	{
 		data->fallingFrames++;
 	}
 
 	if
 	(
-		(part >= 3) ||
+		((part >= 3) && (data->vy <= 0.0f)) ||
 		(data->fallingFrames >= fallAfter) ||
 		(data->frames >= maxFrames)
 	)
 	{
+		Log
+		(
+			"NeroAirTaunt: fall after %u updates, part %u, height %g above start.",
+			data->frames,
+			part,
+			(data->y - data->startY)
+		);
+
 		Fall(actor, *data);
 	}
 }
