@@ -1949,6 +1949,10 @@ void NeroSection()
 			ResetConfig(neroAirTauntForward);
 			ResetConfig(neroAirTauntFallArc);
 			ResetConfig(neroAirTauntHoldFrame);
+			ResetConfig(neroAirTauntSound);
+			ResetConfig(neroAirTauntSoundBank);
+			ResetConfig(neroAirTauntSoundId);
+			NeroAirTaunt::SetSound(activeConfig.neroAirTauntSound, activeConfig.neroAirTauntSoundBank, activeConfig.neroAirTauntSoundId);
 			NeroAirTaunt::SetHoldFrame(activeConfig.neroAirTauntHoldFrame);
 			NeroAirTaunt::SetFallArc(activeConfig.neroAirTauntFallArc);
 			ResetConfig(neroAirTauntExperimental);
@@ -2146,6 +2150,71 @@ void NeroSection()
 					"sailing. Raise it for later in the kick, lower it for earlier.\n"
 					"The kick ends at 13, so the highest is 12.9."
 				);
+
+				{
+					static const char * soundBankNames[] =
+					{
+						"Bank 2340",
+						"Bank 2344",
+						"Bank 2348",
+						"Bank 236C",
+					};
+
+					bool soundUpdate = GUI_Checkbox2
+					(
+						"Air Taunt Sound",
+						activeConfig.neroAirTauntSound,
+						queuedConfig.neroAirTauntSound
+					);
+					ImGui::SameLine();
+					TooltipHelper
+					(
+						"(?)",
+						"Test setting: plays a game sound when the air taunt starts.\n"
+						"Pick a bank and an id, press Test Sound to hear it."
+					);
+
+					if
+					(
+						GUI_Combo2
+						(
+							"Sound Bank",
+							soundBankNames,
+							activeConfig.neroAirTauntSoundBank,
+							queuedConfig.neroAirTauntSoundBank
+						)
+					)
+					{
+						soundUpdate = true;
+					}
+
+					if
+					(
+						GUI_InputDefault2<uint32>
+						(
+							"Sound Id",
+							activeConfig.neroAirTauntSoundId,
+							queuedConfig.neroAirTauntSoundId,
+							defaultConfig.neroAirTauntSoundId,
+							1,
+							"%u"
+						)
+					)
+					{
+						soundUpdate = true;
+					}
+
+					if (soundUpdate)
+					{
+						NeroAirTaunt::SetSound(activeConfig.neroAirTauntSound, activeConfig.neroAirTauntSoundBank, activeConfig.neroAirTauntSoundId);
+					}
+
+					if (GUI_Button("Test Sound"))
+					{
+						NeroAirTaunt::SetSound(activeConfig.neroAirTauntSound, activeConfig.neroAirTauntSoundBank, activeConfig.neroAirTauntSoundId);
+						NeroAirTaunt::TestSound();
+					}
+				}
 				ImGui::PopItemWidth();
 
 				if

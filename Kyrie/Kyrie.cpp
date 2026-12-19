@@ -139,6 +139,7 @@ uint32 DllMain
 		NeroAirTaunt::SetForward(activeConfig.neroAirTauntForward);
 		NeroAirTaunt::SetFallArc(activeConfig.neroAirTauntFallArc);
 		NeroAirTaunt::SetHoldFrame(activeConfig.neroAirTauntHoldFrame);
+		NeroAirTaunt::SetSound(activeConfig.neroAirTauntSound, activeConfig.neroAirTauntSoundBank, activeConfig.neroAirTauntSoundId);
 		NeroAirTaunt::SetExperimental(activeConfig.neroAirTauntExperimental, (activeConfig.neroAirTauntUses + 1));
 		NeroAirTaunt::Toggle(false);
 		NeroAirTaunt::Toggle(activeConfig.neroAirTaunt);

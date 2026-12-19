@@ -169,6 +169,10 @@ export struct Config
 	uint32 neroAirTauntFallArc = 3;
 	// Test: motion frame the air taunt pose holds at.
 	float neroAirTauntHoldFrame = 12.0f;
+	// Test: sound played on the air taunt (bank 0-3 = actor+2340/2344/2348/236C).
+	bool   neroAirTauntSound     = false;
+	uint32 neroAirTauntSoundBank = 1;
+	uint32 neroAirTauntSoundId   = 0;
 	// Experimental: more air taunts per jump, also back on the game's own
 	// enemy steps. Uses = neroAirTauntUses + 1 (1 to 5).
 	bool neroAirTauntExperimental = false;
@@ -477,6 +481,9 @@ void CreateMembers(Config & Prep_arg(config))
 	Create<uint32>(member, "neroAirTauntForward", config.neroAirTauntForward);
 	Create<uint32>(member, "neroAirTauntFallArc", config.neroAirTauntFallArc);
 	Create<float >(member, "neroAirTauntHoldFrame", config.neroAirTauntHoldFrame);
+	Create<bool  >(member, "neroAirTauntSound"    , config.neroAirTauntSound    );
+	Create<uint32>(member, "neroAirTauntSoundBank", config.neroAirTauntSoundBank);
+	Create<uint32>(member, "neroAirTauntSoundId"  , config.neroAirTauntSoundId  );
 	Create<bool >(member, "neroAirTauntExperimental", config.neroAirTauntExperimental);
 	Create<uint32>(member, "neroAirTauntUses"   , config.neroAirTauntUses   );
 	CreateArray<bool, 4>(member, "darkslayerDoubleTap", config.darkslayerDoubleTap);
@@ -706,6 +713,9 @@ void ToJSON(Config & Prep_arg(config))
 	Set<uint32>(member["neroAirTauntForward"], config.neroAirTauntForward);
 	Set<uint32>(member["neroAirTauntFallArc"], config.neroAirTauntFallArc);
 	Set<float >(member["neroAirTauntHoldFrame"], config.neroAirTauntHoldFrame);
+	Set<bool  >(member["neroAirTauntSound"    ], config.neroAirTauntSound    );
+	Set<uint32>(member["neroAirTauntSoundBank"], config.neroAirTauntSoundBank);
+	Set<uint32>(member["neroAirTauntSoundId"  ], config.neroAirTauntSoundId  );
 	Set<bool >(member["neroAirTauntExperimental"], config.neroAirTauntExperimental);
 	Set<uint32>(member["neroAirTauntUses"   ], config.neroAirTauntUses   );
 	SetArray<bool, 4>(member["darkslayerDoubleTap"], config.darkslayerDoubleTap);
@@ -927,6 +937,9 @@ void ToConfig(Config & Prep_arg(config))
 	config.neroAirTauntForward = Get<uint32>(member["neroAirTauntForward"]);
 	config.neroAirTauntFallArc = Get<uint32>(member["neroAirTauntFallArc"]);
 	config.neroAirTauntHoldFrame = Get<float >(member["neroAirTauntHoldFrame"]);
+	config.neroAirTauntSound     = Get<bool  >(member["neroAirTauntSound"    ]);
+	config.neroAirTauntSoundBank = Get<uint32>(member["neroAirTauntSoundBank"]);
+	config.neroAirTauntSoundId   = Get<uint32>(member["neroAirTauntSoundId"  ]);
 	config.neroAirTauntExperimental = Get<bool >(member["neroAirTauntExperimental"]);
 	config.neroAirTauntUses    = Get<uint32>(member["neroAirTauntUses"   ]);
 	GetArray<bool, 4>(config.darkslayerDoubleTap, member["darkslayerDoubleTap"]);

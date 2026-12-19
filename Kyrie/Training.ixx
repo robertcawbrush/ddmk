@@ -717,6 +717,10 @@ bool enabled = false;
 uint32 usesPerAir = 1;
 // Experimental: the game's own enemy steps also give air taunts back.
 bool anyStepResets = false;
+// Air taunt sound (test setting), defined further down.
+extern bool soundEnabled;
+extern bool soundTest;
+void PlayGameSound(byte8 * actor);
 constexpr uint32 jumpButton = 4;
 // Forward speed along Nero's facing, same units as actor+2400.
 float forwardSpeed = 12.0f;
@@ -1025,6 +1029,11 @@ bool TryStart(byte8 * actor)
 
 	Field<uint32>(actor, 0x1924) &= ~tauntButton;
 
+	if (soundEnabled)
+	{
+		PlayGameSound(actor);
+	}
+
 	return true;
 }
 
@@ -1060,6 +1069,17 @@ void __fastcall FrameUpdate(byte8 * actor, void *)
 				Log("NeroAirTaunt: move %X starts (flags %X).", move, Field<uint32>(actor, 0x1A64));
 			}
 		}
+	}
+
+	if
+	(
+		soundTest &&
+		(Field<uint32>(actor, 0x19AC) == CHARACTER::NERO)
+	)
+	{
+		soundTest = false;
+
+		PlayGameSound(actor);
 	}
 
 	// Hold the arc's position between move updates too.
@@ -1321,6 +1341,54 @@ export void SetExperimental(bool enable, uint32 uses)
 }
 
 constexpr float forwardSpeeds[] = { 0.0f, 6.0f, 12.0f, 18.0f, 36.0f };
+
+// Sound. Nero's code plays sounds with dmc4.exe+85DE20 (thiscall, ecx the
+// sound manager [dmc4.exe+F25390]; bank, id, actor, actor, joint (4),
+// callback dmc4.exe+18DF50, 0; ret 1C), e.g. dmc4.exe+524D86. Banks are
+// actor+2340, +2344 (most calls), +2348 (voice?) and +236C. Calibur's own
+// sound comes from its animation, so the id is found by testing.
+constexpr off_t soundManagerOff  = 0xF25390;
+constexpr off_t playSoundOff     = 0x85DE20;
+constexpr off_t soundCallbackOff = 0x18DF50;
+constexpr off_t soundBankOffs[]  = { 0x2340, 0x2344, 0x2348, 0x236C };
+
+bool   soundEnabled = false;
+uint32 soundBank    = 1;
+uint32 soundId      = 0;
+bool   soundTest    = false;
+
+void PlayGameSound(byte8 * actor)
+{
+	auto manager = *reinterpret_cast<byte8 **>(appBaseAddr + soundManagerOff);
+	auto bank    = Field<byte8 *>(actor, soundBankOffs[(soundBank < countof(soundBankOffs)) ? soundBank : 1]);
+	if
+	(
+		!manager ||
+		!bank
+	)
+	{
+		return;
+	}
+
+	Log("NeroAirTaunt: sound bank %u id %X.", soundBank, soundId);
+
+	typedef void(__thiscall * PlayGameSound_t)(byte8 *, byte8 *, uint32, byte8 *, byte8 *, uint32, void *, uint32);
+	auto func = reinterpret_cast<PlayGameSound_t>(appBaseAddr + playSoundOff);
+	func(manager, bank, soundId, actor, actor, 4, (appBaseAddr + soundCallbackOff), 0);
+}
+
+export void SetSound(bool enable, uint32 bank, uint32 id)
+{
+	soundEnabled = enable;
+	soundBank    = bank;
+	soundId      = id;
+}
+
+// Plays the sound once on the next Nero update (from the menu).
+export void TestSound()
+{
+	soundTest = true;
+}
 
 // Motion frame of the taunt the air pose holds at (test setting).
 export void SetHoldFrame(float frame)
