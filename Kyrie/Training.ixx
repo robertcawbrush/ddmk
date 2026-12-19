@@ -717,7 +717,10 @@ bool enabled = false;
 uint32 usesPerAir = 1;
 // Experimental: the game's own enemy steps also give air taunts back.
 bool anyStepResets = false;
-// Air taunt sound (test setting), defined further down.
+// Air taunt sound and trail, defined further down.
+void SpawnTrail(byte8 * actor);
+void EndTrail(byte8 * actor);
+extern bool trailEnabled;
 extern bool soundEnabled;
 extern bool soundTest;
 void PlayGameSound(byte8 * actor);
@@ -845,6 +848,8 @@ bool InTaunt(byte8 * actor)
 void Fall(byte8 * actor, ActorData & data)
 {
 	data.active = false;
+
+	EndTrail(actor);
 
 	auto Carry = [&]()
 	{
@@ -1034,6 +1039,11 @@ bool TryStart(byte8 * actor)
 		PlayGameSound(actor);
 	}
 
+	if (trailEnabled)
+	{
+		SpawnTrail(actor);
+	}
+
 	return true;
 }
 
@@ -1120,6 +1130,8 @@ void Update(byte8 * actor)
 	{
 		data->active = false;
 
+		EndTrail(actor);
+
 		return;
 	}
 
@@ -1128,6 +1140,8 @@ void Update(byte8 * actor)
 	{
 		data->active = false;
 		data->uses   = 0;
+
+		EndTrail(actor);
 
 		return;
 	}
@@ -1386,6 +1400,90 @@ export void SetSound(bool enable)
 	soundEnabled = enable;
 }
 
+// Trail. Calibur's first part (dmc4.exe+533FFB) spawns Nero effect 0x12,
+// the colored trail, with dmc4.exe+187540 (eax 1, edx effect; actor, -1,
+// -1, 0x14, actor; ret 14) and keeps it in the actor's effect list
+// (actor+320C, 0x80 entries of 0xC: object, 2, tag 5; if actor+380C < 0
+// it calls the object's slot 0x40 instead). Its next part removes tag 5
+// entries with the object's slot 0x70 (dmc4.exe+5341C0).
+constexpr off_t  spawnEffectOff = 0x187540;
+constexpr uint32 trailEffect    = 0x12;
+constexpr uint32 trailTag       = 5;
+
+bool trailEnabled = true;
+
+typedef byte8 *(__cdecl * SpawnEffect_t)(byte8 * actor, uint32 effect);
+SpawnEffect_t SpawnEffect = 0;
+
+void SpawnTrail(byte8 * actor)
+{
+	if (!SpawnEffect)
+	{
+		return;
+	}
+
+	auto effect = SpawnEffect(actor, trailEffect);
+	if (!effect)
+	{
+		return;
+	}
+
+	if (Field<int32>(actor, 0x380C) < 0)
+	{
+		auto vtable = Field<byte8 *>(effect, 0);
+		(*reinterpret_cast<void(__thiscall **)(byte8 *)>(vtable + 0x40))(effect);
+
+		return;
+	}
+
+	for_all(index, 0x80)
+	{
+		auto entry = (actor + 0x320C + (index * 0xC));
+		if (Field<byte8 *>(entry, 0))
+		{
+			continue;
+		}
+
+		Field<byte8 *>(entry, 0) = effect;
+		Field<uint32>(entry, 4)  = 2;
+		Field<uint32>(entry, 8)  = trailTag;
+
+		return;
+	}
+}
+
+void EndTrail(byte8 * actor)
+{
+	if (!trailEnabled)
+	{
+		return;
+	}
+
+	for_all(index, 0x80)
+	{
+		auto entry  = (actor + 0x320C + (index * 0xC));
+		auto effect = Field<byte8 *>(entry, 0);
+		if
+		(
+			!effect ||
+			(Field<uint32>(entry, 8) != trailTag)
+		)
+		{
+			continue;
+		}
+
+		auto vtable = Field<byte8 *>(effect, 0);
+		(*reinterpret_cast<void(__thiscall **)(byte8 *)>(vtable + 0x70))(effect);
+
+		Field<byte8 *>(entry, 0) = 0;
+	}
+}
+
+export void SetTrail(bool enable)
+{
+	trailEnabled = enable;
+}
+
 // Motion frame of the taunt the air pose holds at (test setting).
 export void SetHoldFrame(float frame)
 {
@@ -1426,6 +1524,27 @@ export void Toggle(bool enable)
 		WriteCall((func.sect0 + 0xA), (appBaseAddr + startAttackOff));
 
 		StartAttack = reinterpret_cast<StartAttack_t>(func.addr);
+
+		// cdecl (actor, effect) -> dmc4.exe+187540.
+		constexpr byte8 effectSect0[] =
+		{
+			0x8B, 0x4C, 0x24, 0x04,       // mov ecx,[esp+04]
+			0x8B, 0x54, 0x24, 0x08,       // mov edx,[esp+08]
+			0x51,                         // push ecx
+			0x6A, 0x14,                   // push 14
+			0x6A, 0xFF,                   // push -01
+			0x6A, 0xFF,                   // push -01
+			0x51,                         // push ecx
+			0xB8, 0x01, 0x00, 0x00, 0x00, // mov eax,00000001
+			0xE8, 0x00, 0x00, 0x00, 0x00, // call dmc4.exe+187540
+			0xC3,                         // ret
+		};
+
+		auto effectFunc = CreateFunction(0, 0, FunctionFlags_NoReturn, sizeof(effectSect0));
+		CopyMemory(effectFunc.sect0, effectSect0, sizeof(effectSect0));
+		WriteCall((effectFunc.sect0 + 0x15), (appBaseAddr + spawnEffectOff));
+
+		SpawnEffect = reinterpret_cast<SpawnEffect_t>(effectFunc.addr);
 	}
 
 	enabled = enable;

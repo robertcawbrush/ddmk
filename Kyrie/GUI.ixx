@@ -1950,6 +1950,8 @@ void NeroSection()
 			ResetConfig(neroAirTauntFallArc);
 			ResetConfig(neroAirTauntHoldFrame);
 			ResetConfig(neroAirTauntSound);
+			ResetConfig(neroAirTauntTrail);
+			NeroAirTaunt::SetTrail(activeConfig.neroAirTauntTrail);
 			NeroAirTaunt::SetSound(activeConfig.neroAirTauntSound);
 			NeroAirTaunt::SetHoldFrame(activeConfig.neroAirTauntHoldFrame);
 			NeroAirTaunt::SetFallArc(activeConfig.neroAirTauntFallArc);
@@ -2166,6 +2168,25 @@ void NeroSection()
 				(
 					"(?)",
 					"Plays the start of Calibur's sound when the air taunt starts."
+				);
+
+				if
+				(
+					GUI_Checkbox2
+					(
+						"Calibur Trail",
+						activeConfig.neroAirTauntTrail,
+						queuedConfig.neroAirTauntTrail
+					)
+				)
+				{
+					NeroAirTaunt::SetTrail(activeConfig.neroAirTauntTrail);
+				}
+				ImGui::SameLine();
+				TooltipHelper
+				(
+					"(?)",
+					"Leaves Calibur's colored trail behind Nero during the air taunt."
 				);
 				ImGui::PopItemWidth();
 
