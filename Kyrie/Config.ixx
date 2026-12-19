@@ -170,8 +170,8 @@ export struct Config
 	bool airFlurry = false;
 	// Air Flurry input: 0 lock-on + melee, 1 melee without lock-on.
 	uint32 airFlurryInput = 0;
-	// Air move: 0 Flurry Kick, 1 Punches.
-	uint32 airFlurryMove = 0;
+	// Air move: 0 Flurry Kick, 1 Punches, 2 Whirlwind (default, Rob's pick).
+	uint32 airFlurryMove = 2;
 
 
 
