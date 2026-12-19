@@ -1946,19 +1946,31 @@ void NeroSection()
 		}
 		ImGui::Text("");
 
-		GUI_Checkbox2
-		(
-			"Double Exceed Speed",
-			activeConfig.neroExceedSpeed,
-			queuedConfig.neroExceedSpeed
-		);
-		ImGui::SameLine();
-		TooltipHelper
-		(
-			"(?)",
-			"Red Queen attacks that use Exceed already play about 12% faster.\n"
-			"This makes it about 25%."
-		);
+		{
+			static const char * exceedSpeedNames[] =
+			{
+				"Normal",
+				"Double",
+				"Triple",
+			};
+
+			ImGui::PushItemWidth(150);
+			GUI_Combo2
+			(
+				"Exceed Speed",
+				exceedSpeedNames,
+				activeConfig.neroExceedSpeed,
+				queuedConfig.neroExceedSpeed
+			);
+			ImGui::PopItemWidth();
+			ImGui::SameLine();
+			TooltipHelper
+			(
+				"(?)",
+				"Red Queen attacks that use Exceed play about 12% faster in the\n"
+				"game (Normal). Double makes it about 25%, Triple about 37%."
+			);
+		}
 		ImGui::Text("");
 
 		if (ImGui::TreeNode("DMCV Changes"))
