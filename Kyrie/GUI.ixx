@@ -2622,9 +2622,9 @@ void DanteSection()
 			TooltipHelper
 			(
 				"(?)",
-				"With Gilgamesh in Swordmaster, lock-on + back + Style does the\n"
-				"last kicks of Kick 13 in Devil Trigger, which launch the enemy,\n"
-				"in place of Real Impact."
+				"With Gilgamesh in Swordmaster, lock-on + back + Style in the air\n"
+				"does the last kicks of Kick 13 in Devil Trigger, which launch the\n"
+				"enemy, in place of Shocking. Real Impact on the ground is unchanged."
 			);
 
 			if

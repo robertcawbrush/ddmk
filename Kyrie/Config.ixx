@@ -201,8 +201,8 @@ export struct Config
 	uint32 airFlurryMove = 2;
 	// Royalguard (style held) cancels Pandora's Argument and Omen.
 	bool royalguardCancelPandora = false;
-	// Gilgamesh Swordmaster lock-on + back + Style does the end of Devil
-	// Trigger Kick 13 (the launcher) instead of Real Impact.
+	// Gilgamesh Swordmaster lock-on + back + Style in the air does the end of
+	// Devil Trigger Kick 13 (the launcher) instead of Shocking.
 	bool kickLauncher = false;
 	// Test: motion frame of Kick 13's Devil Trigger motion it starts at.
 	float kickLauncherStartFrame = 105.0f;

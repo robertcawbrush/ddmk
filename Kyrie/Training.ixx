@@ -3954,14 +3954,21 @@ namespaceEnd();
 // (dmc4.exe+4FC900) picks that motion in part 0 when actor+174A8 (Devil
 // Trigger) is set; part 1 then waits for motion frame 137 and goes airborne.
 //
-// With this on, Gilgamesh's Swordmaster lock-on + back + Style (Real Impact,
-// move 0x26, attack table entry 33) starts Kick 13 instead, with the Devil
-// Trigger motion, and jumps the motion to the last kicks.
+// With this on, Gilgamesh's Swordmaster lock-on + back + Style in the air
+// starts Kick 13 instead of Shocking (move 0x25, attack table entry 36, the
+// plain air Style move; lock-on + back is command 8, bit 8 of actor+27A4),
+// with the Devil Trigger motion, and jumps the motion to the last kicks.
+// Kick 13 is a ground move, so until it launches (part 2) Dante is held in
+// the air as with the Gilgamesh Air Move: actor+1A60 bit 1 (floor pull) is
+// cleared and his height kept with a slow sink.
 
 namespaceStart(KickLauncher);
 
-constexpr uint32 realImpactMove = 0x26;
+constexpr uint32 shockingMove   = 0x25;
 constexpr uint32 kickMove       = 0x21;
+constexpr uint32 lockOnButton   = 0x10;
+constexpr uint32 backCommand    = 8;
+constexpr float  floatSpeed     = 0.2f;
 constexpr uint32 gilgameshId    = 5;
 constexpr uint32 attackBank     = 12;
 constexpr new_size_t actorCount = 8;
@@ -3974,6 +3981,7 @@ struct ActorData
 	bool    restoreDevil;
 	uint32  savedDevil;
 	uint32  frames;
+	float   holdY;
 };
 
 ActorData actors[actorCount] = {};
@@ -4010,9 +4018,11 @@ uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 	if
 	(
 		!enabled ||
-		(move != realImpactMove) ||
+		(move != shockingMove) ||
 		(Field<uint32>(actor, 0x19AC) != CHARACTER::DANTE) ||
-		(Field<uint32>(actor, 0x23A4) != gilgameshId)
+		(Field<uint32>(actor, 0x23A4) != gilgameshId) ||
+		!(Field<uint32>(actor, 0x1920) & lockOnButton) ||
+		!(reinterpret_cast<uint32 *>(actor + 0x27A4)[0] & (1u << backCommand))
 	)
 	{
 		return move;
@@ -4030,6 +4040,7 @@ uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 	*data = {};
 	data->actor  = actor;
 	data->active = true;
+	data->holdY  = Field<float>(actor, 0x44);
 
 	Log("KickLauncher: start");
 
@@ -4100,6 +4111,16 @@ void __cdecl PostUpdate(byte8 * actor)
 	}
 
 	data->frames++;
+
+	// Hang in the air until the kicks launch (part 1 ends at frame 137).
+	if (Field<uint32>(actor, 0x1A18) <= 1)
+	{
+		data->holdY -= floatSpeed;
+
+		Field<uint32>(actor, 0x1A60) &= ~1u;
+		Field<float >(actor, 0x44  ) = data->holdY;
+		Field<float >(actor, 0x11F4) = 0.0f;
+	}
 
 	if
 	(
