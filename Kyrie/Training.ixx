@@ -666,9 +666,11 @@ constexpr float  sailEndShare     = 0.75f;
 // The taunt animation (motion 0x30A) plays at normal speed up to holdFrame,
 // then holds there so the kick stays out and the stand-up never plays. In
 // game part 2 (motion event 2) came at frame 10, Nero still squatting, and
-// part 3 about 4 frames later.
+// part 3 (the stand-up) at frame 13, so the hold stays below 13. The sprint
+// drop kick on the ground is the same move 0x2B (logged in game).
+constexpr float  maxHoldFrame     = 12.9f;
 constexpr float  animSpeed        = 1.0f;
-float            holdFrame        = 13.0f;
+float            holdFrame        = 12.0f;
 constexpr uint32 maxFrames        = 900;
 constexpr new_size_t actorCount = 8;
 
@@ -1323,7 +1325,7 @@ constexpr float forwardSpeeds[] = { 0.0f, 6.0f, 12.0f, 18.0f, 36.0f };
 // Motion frame of the taunt the air pose holds at (test setting).
 export void SetHoldFrame(float frame)
 {
-	holdFrame = (frame < 1.0f) ? 1.0f : (frame > 200.0f) ? 200.0f : frame;
+	holdFrame = (frame < 1.0f) ? 1.0f : (frame > maxHoldFrame) ? maxHoldFrame : frame;
 }
 
 // 0 Off, 1 Short, 2 Medium, 3 Long, 4 Longer (twice Long).

@@ -168,7 +168,7 @@ export struct Config
 	// steps as neroAirTauntForward.
 	uint32 neroAirTauntFallArc = 3;
 	// Test: motion frame the air taunt pose holds at.
-	float neroAirTauntHoldFrame = 13.0f;
+	float neroAirTauntHoldFrame = 12.0f;
 	// Experimental: more air taunts per jump, also back on the game's own
 	// enemy steps. Uses = neroAirTauntUses + 1 (1 to 5).
 	bool neroAirTauntExperimental = false;

@@ -2131,7 +2131,7 @@ void NeroSection()
 						activeConfig.neroAirTauntHoldFrame,
 						queuedConfig.neroAirTauntHoldFrame,
 						defaultConfig.neroAirTauntHoldFrame,
-						1,
+						0.5f,
 						"%g"
 					)
 				)
@@ -2143,7 +2143,8 @@ void NeroSection()
 				(
 					"(?)",
 					"Test setting: the frame of the taunt animation Nero holds while\n"
-					"sailing. Raise it for later in the kick, lower it for earlier."
+					"sailing. Raise it for later in the kick, lower it for earlier.\n"
+					"The kick ends at 13, so the highest is 12.9."
 				);
 				ImGui::PopItemWidth();
 
