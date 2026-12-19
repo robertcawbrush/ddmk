@@ -1947,7 +1947,9 @@ void NeroSection()
 
 			ResetConfig(neroAirTaunt);
 			ResetConfig(neroAirTauntUses);
+			ResetConfig(neroAirTauntForward);
 			NeroAirTaunt::SetUses(activeConfig.neroAirTauntUses + 1);
+			NeroAirTaunt::SetForward(activeConfig.neroAirTauntForward);
 			NeroAirTaunt::Toggle(activeConfig.neroAirTaunt);
 		}
 		ImGui::Text("");
@@ -2045,6 +2047,14 @@ void NeroSection()
 					"5",
 				};
 
+				static const char * airTauntForwardNames[] =
+				{
+					"Off",
+					"Short",
+					"Medium",
+					"Long",
+				};
+
 				if
 				(
 					GUI_Checkbox2
@@ -2080,6 +2090,19 @@ void NeroSection()
 				)
 				{
 					NeroAirTaunt::SetUses(activeConfig.neroAirTauntUses + 1);
+				}
+				if
+				(
+					GUI_Combo2
+					(
+						"Air Taunt Forward",
+						airTauntForwardNames,
+						activeConfig.neroAirTauntForward,
+						queuedConfig.neroAirTauntForward
+					)
+				)
+				{
+					NeroAirTaunt::SetForward(activeConfig.neroAirTauntForward);
 				}
 				ImGui::PopItemWidth();
 				ImGui::EndDisabled();

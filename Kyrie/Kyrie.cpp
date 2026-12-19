@@ -137,6 +137,7 @@ uint32 DllMain
 		NeroChargeShot::Toggle(activeConfig.neroChargeShot);
 
 		NeroAirTaunt::SetUses(activeConfig.neroAirTauntUses + 1);
+		NeroAirTaunt::SetForward(activeConfig.neroAirTauntForward);
 		NeroAirTaunt::Toggle(false);
 		NeroAirTaunt::Toggle(activeConfig.neroAirTaunt);
 

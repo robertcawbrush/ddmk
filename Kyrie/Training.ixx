@@ -684,11 +684,52 @@ struct ActorData
 	float   y;
 	float   vy;
 	float   startY;
+	float   yaw;
 };
 
 ActorData actors[actorCount] = {};
 bool enabled = false;
 uint32 usesPerAir = 1;
+// Forward speed along Nero's facing, same units as actor+2400.
+float forwardSpeed = 12.0f;
+
+// sin and cos without the C runtime (good to ~1e-6 on [-pi, pi]).
+void SinCos(float angle, float & sine, float & cosine)
+{
+	constexpr float pi    = 3.14159265f;
+	constexpr float twoPi = 6.28318531f;
+
+	for_all(index, 8)
+	{
+		if (angle > pi)
+		{
+			angle -= twoPi;
+		}
+		else if (angle < -pi)
+		{
+			angle += twoPi;
+		}
+	}
+
+	auto Series = [](float x, bool cosineSeries)
+	{
+		float x2   = (x * x);
+		float term = cosineSeries ? 1.0f : x;
+		float sum  = term;
+		uint32 n   = cosineSeries ? 0 : 1;
+		for_all(index, 10)
+		{
+			term *= (-x2 / static_cast<float>((n + 1) * (n + 2)));
+			n    += 2;
+			sum  += term;
+		}
+
+		return sum;
+	};
+
+	sine   = Series(angle, false);
+	cosine = Series(angle, true);
+}
 
 typedef void(__cdecl * StartAttack_t)(byte8 * actor, uint32 move);
 StartAttack_t StartAttack = 0;
@@ -764,13 +805,31 @@ bool InTaunt(byte8 * actor)
 	);
 }
 
+// Hand the arc back to the game: fall state with the arc's vertical speed,
+// gravity and forward speed (in game, falling with them left at 0 kept Nero
+// frozen in the air).
 void Fall(byte8 * actor, ActorData & data)
 {
 	data.active = false;
 
+	auto Carry = [&]()
+	{
+		Field<float>(actor, 0x11F4) = data.vy;
+		Field<float>(actor, 0x1204) = data.gravity;
+		Field<float>(actor, 0x2400) = forwardSpeed;
+		Field<float>(actor, 0x2408) = data.yaw;
+	};
+
+	Carry();
+
 	auto vtable = Field<byte8 *>(actor, 0);
 	auto SetState = *reinterpret_cast<void(__thiscall **)(byte8 *, uint32)>(vtable + 0x234);
 	SetState(actor, fallState);
+
+	Carry();
+
+	auto & flags = Field<uint32>(actor, 0x1A64);
+	flags = ((flags & ~1u) | 2u);
 }
 
 bool TryStart(byte8 * actor)
@@ -955,6 +1014,9 @@ void Update(byte8 * actor)
 		data->y      = Field<float>(actor, 0x44);
 		data->startY = data->y;
 		data->vy     = data->speed;
+		// Facing (actor+1C48, as dmc4.exe+4CB7B8 copies it to the move
+		// direction actor+2408).
+		data->yaw    = Field<float>(actor, 0x1C48);
 	}
 
 	if (data->boostPending)
@@ -980,6 +1042,18 @@ void Update(byte8 * actor)
 		data->vy += (data->gravity * dt);
 
 		Field<float>(actor, 0x44)   = data->y;
+
+		// Forward along the facing: x by sin, z by cos (dmc4.exe+4CDB80).
+		if (forwardSpeed > 0.0f)
+		{
+			float sine   = 0;
+			float cosine = 0;
+			SinCos(data->yaw, sine, cosine);
+
+			Field<float>(actor, 0x40) += (sine   * forwardSpeed * dt);
+			Field<float>(actor, 0x48) += (cosine * forwardSpeed * dt);
+		}
+
 		Field<float>(actor, 0x11F4) = 0.0f;
 		Field<float>(actor, 0x1204) = 0.0f;
 		Field<float>(actor, 0x2400) = 0.0f;
@@ -1042,6 +1116,14 @@ void __fastcall ResetAir(byte8 * actor, void *, uint32 reason)
 	}
 
 	reinterpret_cast<void(__thiscall *)(byte8 *, uint32)>(appBaseAddr + resetAirOff)(actor, reason);
+}
+
+// 0 Off, 1 Short, 2 Medium, 3 Long.
+export void SetForward(uint32 index)
+{
+	constexpr float speeds[] = { 0.0f, 6.0f, 12.0f, 18.0f };
+
+	forwardSpeed = speeds[(index < countof(speeds)) ? index : 2];
 }
 
 export void SetUses(uint32 uses)
