@@ -1941,7 +1941,24 @@ void NeroSection()
 
 			ResetConfig(neroChargeShot);
 			NeroChargeShot::Toggle(activeConfig.neroChargeShot);
+
+			ResetConfig(neroExceedSpeed);
 		}
+		ImGui::Text("");
+
+		GUI_Checkbox2
+		(
+			"Double Exceed Speed",
+			activeConfig.neroExceedSpeed,
+			queuedConfig.neroExceedSpeed
+		);
+		ImGui::SameLine();
+		TooltipHelper
+		(
+			"(?)",
+			"Red Queen attacks that use Exceed already play about 12% faster.\n"
+			"This makes it about 25%."
+		);
 		ImGui::Text("");
 
 		if (ImGui::TreeNode("DMCV Changes"))
