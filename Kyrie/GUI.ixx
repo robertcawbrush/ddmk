@@ -1943,33 +1943,44 @@ void NeroSection()
 			NeroChargeShot::Toggle(activeConfig.neroChargeShot);
 
 			ResetConfig(neroExceedSpeed);
+			ResetConfig(neroExceedSpeedMult);
 		}
 		ImGui::Text("");
 
 		{
 			static const char * exceedSpeedNames[] =
 			{
-				"Normal",
 				"Double",
 				"Triple",
+				"Quadruple",
 			};
 
-			ImGui::PushItemWidth(150);
-			GUI_Combo2
+			GUI_Checkbox2
 			(
-				"Exceed Speed",
-				exceedSpeedNames,
+				"Faster Exceed",
 				activeConfig.neroExceedSpeed,
 				queuedConfig.neroExceedSpeed
 			);
-			ImGui::PopItemWidth();
 			ImGui::SameLine();
 			TooltipHelper
 			(
 				"(?)",
 				"Red Queen attacks that use Exceed play about 12% faster in the\n"
-				"game (Normal). Double makes it about 25%, Triple about 37%."
+				"game. Tick this to raise that bonus: Double about 25%, Triple\n"
+				"about 37%, Quadruple about 50%."
 			);
+
+			ImGui::BeginDisabled(!activeConfig.neroExceedSpeed);
+			ImGui::PushItemWidth(150);
+			GUI_Combo2
+			(
+				"Exceed Speed",
+				exceedSpeedNames,
+				activeConfig.neroExceedSpeedMult,
+				queuedConfig.neroExceedSpeedMult
+			);
+			ImGui::PopItemWidth();
+			ImGui::EndDisabled();
 		}
 		ImGui::Text("");
 
