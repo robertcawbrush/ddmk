@@ -1427,6 +1427,8 @@ constexpr uint32 gilgameshId    = 5;
 constexpr uint32 attackBank     = 12;
 constexpr uint32 maxHoverFrames = 300;
 constexpr float  kickStartFrame = 30.0f;
+// The kicks run to motion frame ~72; Rob wanted them half as long.
+constexpr float  kickEndFrame   = 51.0f;
 constexpr float  floatSpeed     = 0.2f; // units per update, a slow sink
 constexpr uint32 fallState      = 0xB;
 constexpr new_size_t actorCount = 8;
@@ -1648,13 +1650,21 @@ void Update(byte8 * actor)
 		}
 	}
 
-	// Cut the recovery step: once the kicks are done the melee cancel window
-	// goes to 2 (motion frame ~72 of 0x307, seen in game), so drop into the
-	// normal fall (state 0xB, as Air Trick ends at dmc4.exe+4EF53F).
+	// Cut the kicks short and skip the recovery step: at kickEndFrame (or
+	// once the melee cancel window goes to 2, motion frame ~72 of 0x307, seen
+	// in game) drop into the normal fall (state 0xB, as Air Trick ends at
+	// dmc4.exe+4EF53F).
+	auto motion = Field<byte8 *>(actor, 0x301C);
 	if
 	(
 		data->skipped &&
-		(Field<uint32>(actor, (0x3874 + (3 * 0x2C))) == 2)
+		(
+			(Field<uint32>(actor, (0x3874 + (3 * 0x2C))) == 2) ||
+			(
+				motion &&
+				(Field<float>(motion, 0x4C) >= kickEndFrame)
+			)
+		)
 	)
 	{
 		LogMove("kicks done, falling", actor, move);
