@@ -1354,9 +1354,11 @@ constexpr off_t playSoundOff     = 0x85DE20;
 constexpr off_t soundCallbackOff = 0x18DF50;
 constexpr off_t soundBankOffs[]  = { 0x2340, 0x2344, 0x2348 };
 
-bool   soundEnabled = false;
-uint32 soundBank    = 1;
-uint32 soundId      = 0;
+// Found by testing in game: bank actor+2340, id 42 is the start of Calibur's
+// sound.
+bool   soundEnabled = true;
+uint32 soundBank    = 0;
+uint32 soundId      = 42;
 bool   soundTest    = false;
 
 void PlayGameSound(byte8 * actor)
@@ -1379,17 +1381,9 @@ void PlayGameSound(byte8 * actor)
 	func(manager, bank, soundId, actor, actor, 4, (appBaseAddr + soundCallbackOff), 0);
 }
 
-export void SetSound(bool enable, uint32 bank, uint32 id)
+export void SetSound(bool enable)
 {
 	soundEnabled = enable;
-	soundBank    = bank;
-	soundId      = id;
-}
-
-// Plays the sound once on the next Nero update (from the menu).
-export void TestSound()
-{
-	soundTest = true;
 }
 
 // Motion frame of the taunt the air pose holds at (test setting).
