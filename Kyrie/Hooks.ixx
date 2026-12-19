@@ -46,8 +46,85 @@ namespaceEnd();
 
 namespaceStart(Hook::DXGI);
 
+// Test trace: logs each Nero move with how long it lasted and how many
+// animation frames it played, to compare moves with and without Exceed.
+// actor+19AC character, +1A14 bank, +1A74 move id, +1C delta time,
+// [actor+301C]+4C motion frame.
+void TraceNeroMoves()
+{
+	static uint32 lastMove = 0xFFFFFFFF;
+	static uint32 lastBank = 0;
+	static uint64 startTick = 0;
+	static uint32 presents = 0;
+	static float lastFrame = 0;
+	static float animFrames = 0;
+	static uint64 frequency = 0;
+
+	if (!frequency)
+	{
+		QueryPerformanceFrequency(reinterpret_cast<LARGE_INTEGER *>(&frequency));
+	}
+
+	auto actor = g_traceMainActor;
+	if
+	(
+		!actor ||
+		(*reinterpret_cast<uint32 *>(actor + 0x19AC) != CHARACTER::NERO)
+	)
+	{
+		lastMove = 0xFFFFFFFF;
+
+		return;
+	}
+
+	auto move = *reinterpret_cast<uint32 *>(actor + 0x1A74);
+	auto bank = *reinterpret_cast<uint32 *>(actor + 0x1A14);
+	auto delta = *reinterpret_cast<float *>(actor + 0x1C);
+	auto motion = *reinterpret_cast<byte8 **>(actor + 0x301C);
+	float frame = (motion) ? *reinterpret_cast<float *>(motion + 0x4C) : 0;
+
+	uint64 tick = 0;
+	QueryPerformanceCounter(reinterpret_cast<LARGE_INTEGER *>(&tick));
+
+	if ((move != lastMove) || (bank != lastBank))
+	{
+		if (lastMove != 0xFFFFFFFF)
+		{
+			auto ms = static_cast<double>(tick - startTick) * 1000.0 / static_cast<double>(frequency);
+			Log
+			(
+				"NeroTrace: bank %u move %X lasted %.0f ms, %u presents, %.1f anim frames, delta %.3f",
+				lastBank,
+				lastMove,
+				ms,
+				presents,
+				animFrames,
+				delta
+			);
+		}
+
+		lastMove = move;
+		lastBank = bank;
+		startTick = tick;
+		presents = 0;
+		animFrames = 0;
+		lastFrame = frame;
+	}
+
+	presents++;
+
+	if (frame > lastFrame)
+	{
+		animFrames += (frame - lastFrame);
+	}
+
+	lastFrame = frame;
+}
+
 void Present_Function()
 {
+	TraceNeroMoves();
+
 	if (g_update3D)
 	{
 		g_update3D = false;

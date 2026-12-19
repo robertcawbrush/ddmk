@@ -125,6 +125,9 @@ export bool g_eventRun[EVENT::COUNT] = {};
 
 export NewActorData g_newActorData[PLAYER::COUNT] = {};
 
+// Main actor from the last SpawnMainActor (test trace).
+export byte8 * g_traceMainActor = 0;
+
 
 
 export void ToggleSkipIntro(bool enable)

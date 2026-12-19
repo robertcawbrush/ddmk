@@ -81,6 +81,8 @@ bool __fastcall SpawnMainActor
 {
 	Log("%s %X", FUNC_NAME, actorBaseAddr);
 
+	g_traceMainActor = actorBaseAddr;
+
 
 
 	SetMemory
