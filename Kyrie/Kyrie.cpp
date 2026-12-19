@@ -167,6 +167,17 @@ uint32 DllMain
 		AirFlurry::Toggle(false);
 		AirFlurry::Toggle(activeConfig.airFlurry);
 
+		RoyalguardCancel::Toggle(false);
+		RoyalguardCancel::Toggle(activeConfig.royalguardCancelPandora);
+
+		KickLauncher::SetStartFrame(activeConfig.kickLauncherStartFrame);
+		KickLauncher::Toggle(false);
+		KickLauncher::Toggle(activeConfig.kickLauncher);
+
+		AirStinger::SetDistance(activeConfig.airStingerDistance);
+		AirStinger::Toggle(false);
+		AirStinger::Toggle(activeConfig.airStinger);
+
 
 
 		Event::Toggle(false);

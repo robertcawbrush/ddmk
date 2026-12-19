@@ -199,6 +199,17 @@ export struct Config
 	uint32 airFlurryInput = 0;
 	// Air move: 0 Flurry Kick, 1 Punches, 2 Whirlwind (default, Rob's pick).
 	uint32 airFlurryMove = 2;
+	// Royalguard (style held) cancels Pandora's Argument and Omen.
+	bool royalguardCancelPandora = false;
+	// Gilgamesh Swordmaster lock-on + back + Style does the end of Devil
+	// Trigger Kick 13 (the launcher) instead of Real Impact.
+	bool kickLauncher = false;
+	// Test: motion frame of Kick 13's Devil Trigger motion it starts at.
+	float kickLauncherStartFrame = 105.0f;
+	// Rebellion lock-on + forward + melee in the air does a short Stinger.
+	bool airStinger = false;
+	// Air Stinger distance: 0 Short, 1 Medium, 2 Long.
+	uint32 airStingerDistance = 1;
 
 
 
@@ -494,6 +505,11 @@ void CreateMembers(Config & Prep_arg(config))
 	Create<bool >(member, "airFlurry"          , config.airFlurry          );
 	Create<uint32>(member, "airFlurryInput"    , config.airFlurryInput     );
 	Create<uint32>(member, "airFlurryMove"     , config.airFlurryMove      );
+	Create<bool >(member, "royalguardCancelPandora", config.royalguardCancelPandora);
+	Create<bool >(member, "kickLauncher"       , config.kickLauncher       );
+	Create<float>(member, "kickLauncherStartFrame", config.kickLauncherStartFrame);
+	Create<bool >(member, "airStinger"         , config.airStinger         );
+	Create<uint32>(member, "airStingerDistance", config.airStingerDistance );
 	Create<float>(member, "globalScale"        , config.globalScale        );
 
 	CreateArray<bool, countof(filterHelpers)>(member, "disableFilters", config.disableFilters);
@@ -725,6 +741,11 @@ void ToJSON(Config & Prep_arg(config))
 	Set<bool >(member["airFlurry"          ], config.airFlurry          );
 	Set<uint32>(member["airFlurryInput"    ], config.airFlurryInput     );
 	Set<uint32>(member["airFlurryMove"     ], config.airFlurryMove      );
+	Set<bool >(member["royalguardCancelPandora"], config.royalguardCancelPandora);
+	Set<bool >(member["kickLauncher"       ], config.kickLauncher       );
+	Set<float>(member["kickLauncherStartFrame"], config.kickLauncherStartFrame);
+	Set<bool >(member["airStinger"         ], config.airStinger         );
+	Set<uint32>(member["airStingerDistance"], config.airStingerDistance );
 	Set<float>(member["globalScale"        ], config.globalScale        );
 
 	SetArray<bool, countof(filterHelpers)>(member["disableFilters"], config.disableFilters);
@@ -948,6 +969,11 @@ void ToConfig(Config & Prep_arg(config))
 	config.airFlurry           = Get<bool >(member["airFlurry"          ]);
 	config.airFlurryInput      = Get<uint32>(member["airFlurryInput"    ]);
 	config.airFlurryMove       = Get<uint32>(member["airFlurryMove"     ]);
+	config.royalguardCancelPandora = Get<bool >(member["royalguardCancelPandora"]);
+	config.kickLauncher        = Get<bool >(member["kickLauncher"       ]);
+	config.kickLauncherStartFrame = Get<float>(member["kickLauncherStartFrame"]);
+	config.airStinger          = Get<bool >(member["airStinger"         ]);
+	config.airStingerDistance  = Get<uint32>(member["airStingerDistance"]);
 	config.globalScale         = Get<float>(member["globalScale"        ]);
 
 	GetArray<bool, countof(filterHelpers)>(config.disableFilters, member["disableFilters"]);
