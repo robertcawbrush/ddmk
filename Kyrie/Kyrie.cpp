@@ -138,8 +138,8 @@ uint32 DllMain
 		ToggleThreeSkyStars(false);
 		ToggleThreeSkyStars(activeConfig.threeSkyStars);
 
-		MustangHeight::Toggle(false);
-		MustangHeight::Toggle(activeConfig.doubleMustangHeight);
+		MustangHeight::Set(0);
+		MustangHeight::Set(activeConfig.mustangHeight);
 
 		GroundTrick::Toggle(false);
 		GroundTrick::Toggle(activeConfig.groundTrick);

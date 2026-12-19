@@ -1968,8 +1968,8 @@ void DanteSection()
 			ResetConfig(threeSkyStars);
 			ToggleThreeSkyStars(activeConfig.threeSkyStars);
 
-			ResetConfig(doubleMustangHeight);
-			MustangHeight::Toggle(activeConfig.doubleMustangHeight);
+			ResetConfig(mustangHeight);
+			MustangHeight::Set(activeConfig.mustangHeight);
 
 			ResetConfig(groundTrick);
 			GroundTrick::Toggle(activeConfig.groundTrick);
@@ -2080,25 +2080,39 @@ void DanteSection()
 				"three times before landing. Outside Devil Trigger it stays at one."
 			);
 
-			if
-			(
-				GUI_Checkbox2
-				(
-					"Double Mustang Height",
-					activeConfig.doubleMustangHeight,
-					queuedConfig.doubleMustangHeight
-				)
-			)
 			{
-				MustangHeight::Toggle(activeConfig.doubleMustangHeight);
+				static const char * mustangHeightNames[] =
+				{
+					"Normal",
+					"1.25x",
+					"1.5x",
+					"1.75x",
+					"2x",
+				};
+
+				ImGui::PushItemWidth(150);
+				if
+				(
+					GUI_Combo2
+					(
+						"Mustang Height",
+						mustangHeightNames,
+						activeConfig.mustangHeight,
+						queuedConfig.mustangHeight
+					)
+				)
+				{
+					MustangHeight::Set(activeConfig.mustangHeight);
+				}
+				ImGui::PopItemWidth();
+				ImGui::SameLine();
+				TooltipHelper
+				(
+					"(?)",
+					"How high Mustang (Trickster dash into an enemy) launches\n"
+					"Dante, compared with the normal height."
+				);
 			}
-			ImGui::SameLine();
-			TooltipHelper
-			(
-				"(?)",
-				"Mustang (Trickster dash into an enemy) launches Dante\n"
-				"twice as high."
-			);
 
 			if
 			(

@@ -759,7 +759,7 @@ namespaceEnd();
 
 
 
-// Double Mustang Height
+// Mustang Height
 // Mustang is Dante state 0x29 (dmc4.exe+4EF980, motion 0x111). A Trickster
 // dash (state 0x24) that runs into an enemy sets actor+17515
 // (dmc4.exe+4DAF56), and the dash's last part switches to 0x29 while style is
@@ -768,14 +768,15 @@ namespaceEnd();
 // (dmc4.exe+4EFC07) waits for the rise to end, then sets gravity actor+1204
 // from the gravity table (dmc4.exe+4EFC41), and Dante flies under gravity.
 //
-// To double the height, Dante's height (actor+44) is stored at the start and,
+// To raise the height, Dante's height (actor+44) is stored at the start and,
 // when gravity is set, he gets the upward speed that climbs the same height
-// again under that gravity: v = sqrt(2 * -gravity * rise).
+// again times (scale - 1) under that gravity:
+// v = sqrt(2 * -gravity * rise * (scale - 1)).
 
 namespaceStart(MustangHeight);
 
 constexpr new_size_t actorCount = 8;
-constexpr float heightScale     = 2.0f;
+float heightScale = 1.0f;
 
 constexpr off_t startOff = 0x4EFA3C;
 constexpr off_t riseOff  = 0x4EFC41;
@@ -997,6 +998,27 @@ export void Toggle(bool enable)
 			actors[index] = {};
 		}
 	}
+}
+
+export void Set(uint32 index)
+{
+	constexpr float scales[] =
+	{
+		1.0f,
+		1.25f,
+		1.5f,
+		1.75f,
+		2.0f,
+	};
+
+	if (index >= countof(scales))
+	{
+		index = 0;
+	}
+
+	heightScale = scales[index];
+
+	Toggle(index != 0);
 }
 
 namespaceEnd();
