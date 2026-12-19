@@ -1565,22 +1565,6 @@ ActorData * FindActor(byte8 * actor)
 	return 0;
 }
 
-void LogMove(const char * what, byte8 * actor, uint32 move)
-{
-	Log
-	(
-		"Air Flurry: %s move %X (was %X, bank %u, part %u, flags %X, y %g, vy %g)",
-		what,
-		move,
-		Field<uint32>(actor, 0x1A74),
-		Field<uint32>(actor, 0x1A14),
-		Field<uint32>(actor, 0x1A18),
-		Field<uint32>(actor, 0x1A64),
-		Field<float >(actor, 0x44  ),
-		Field<float >(actor, 0x11F4)
-	);
-}
-
 // Moves to step index (0-based) and returns its move.
 uint32 Begin(byte8 * actor, ActorData & data, uint32 index)
 {
@@ -1653,7 +1637,6 @@ uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 	)
 	{
 		auto next = Begin(actor, *data, data->step);
-		LogMove("next step (press)", actor, next);
 
 		return next;
 	}
@@ -1684,7 +1667,6 @@ uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 
 	if (data->usedInAir)
 	{
-		LogMove("already used in this jump, Full House", actor, move);
 
 		return move;
 	}
@@ -1693,7 +1675,6 @@ uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 	data->jumpPressed = false;
 
 	auto first = Begin(actor, *data, 0);
-	LogMove(CurrentMove().name, actor, first);
 
 	return first;
 }
@@ -1717,27 +1698,6 @@ void Update(byte8 * actor)
 	auto move = Field<uint32>(actor, 0x1A74);
 	auto motion = Field<byte8 *>(actor, 0x301C);
 
-	// Test build: trace each step.
-	if (data->frames < 120)
-	{
-		Log
-		(
-			"Air Flurry: step %u frame %u move %X bank %u part %u motion %g event %u flags %X/%X window %u y %g vy %g",
-			data->step,
-			data->frames,
-			move,
-			Field<uint32>(actor, 0x1A14),
-			Field<uint32>(actor, 0x1A18),
-			motion ? Field<float>(motion, 0x4C) : -1.0f,
-			Field<uint8 >(actor, 0x2362),
-			Field<uint32>(actor, 0x1A64),
-			Field<uint32>(actor, 0x1A60),
-			MeleeWindow(actor),
-			Field<float >(actor, 0x44  ),
-			Field<float >(actor, 0x11F4)
-		);
-	}
-
 	if
 	(
 		(Field<uint32>(actor, 0x1A14) != attackBank) ||
@@ -1755,13 +1715,11 @@ void Update(byte8 * actor)
 		)
 		{
 			auto next = Begin(actor, *data, data->step);
-			LogMove("step ended -> next step", actor, next);
 			StartAttack(actor, next);
 
 			return;
 		}
 
-		LogMove("ended", actor, move);
 		data->active = false;
 
 		return;
@@ -1806,7 +1764,6 @@ void Update(byte8 * actor)
 				auto & motionFrame = Field<float>(motion, 0x4C);
 				if (motionFrame < kickStartFrame)
 				{
-					Log("Air Flurry: wind-up skipped, motion frame %g -> %g, event %u", motionFrame, kickStartFrame, Field<uint8>(actor, 0x2362));
 					motionFrame = kickStartFrame;
 					data->lastFrame = kickStartFrame;
 					data->skipped = true;
@@ -1838,7 +1795,6 @@ void Update(byte8 * actor)
 			)
 		)
 		{
-			LogMove("kicks done, falling", actor, move);
 			Fall(actor, *data);
 
 			return;
@@ -1901,7 +1857,6 @@ void Update(byte8 * actor)
 		(MeleeWindow(actor) == 2)
 	)
 	{
-		LogMove("done, falling", actor, move);
 		Fall(actor, *data);
 
 		return;
@@ -1937,7 +1892,6 @@ void Update(byte8 * actor)
 	}
 
 	auto next = Begin(actor, *data, data->step);
-	LogMove("next step", actor, next);
 	StartAttack(actor, next);
 }
 
@@ -1963,7 +1917,7 @@ void __fastcall MoveUpdate(byte8 * actor, void *)
 }
 
 // Every Dante state change: landing (any change while on the ground) allows
-// the next flurry. The log is for the test build.
+// the next air move.
 void __cdecl OnSetState(byte8 * actor, byte8 * returnAddr, uint32 state)
 {
 	auto data = enabled ? FindActor(actor) : 0;
@@ -1977,24 +1931,6 @@ void __cdecl OnSetState(byte8 * actor, byte8 * returnAddr, uint32 state)
 	{
 		data->usedInAir = false;
 	}
-
-	if (!data->active)
-	{
-		return;
-	}
-
-	Log
-	(
-		"Air Flurry: SetState %X from dmc4.exe+%X (bank %u, part %u, move %X, flags %X/%X, y %g)",
-		state,
-		static_cast<uint32>(returnAddr - appBaseAddr),
-		Field<uint32>(actor, 0x1A14),
-		Field<uint32>(actor, 0x1A18),
-		Field<uint32>(actor, 0x1A74),
-		Field<uint32>(actor, 0x1A64),
-		Field<uint32>(actor, 0x1A60),
-		Field<float >(actor, 0x44  )
-	);
 }
 
 // Lower Full House's minimum height when the input is the flurry's, so the
@@ -2041,7 +1977,6 @@ void __fastcall ResetAir(byte8 * actor, void *, uint32 reason)
 			(Field<uint32>(actor, 0x1924) & jumpButton)
 		);
 
-		Log("Air Flurry: air reset reason %u, jump pressed %u", reason, jumped);
 
 		if
 		(
