@@ -169,7 +169,7 @@ export struct Config
 	uint32 neroAirTauntFallArc = 3;
 	// Test: motion frame the air taunt pose holds at.
 	float neroAirTauntHoldFrame = 12.0f;
-	// Test: sound played on the air taunt (bank 0-3 = actor+2340/2344/2348/236C).
+	// Test: sound played on the air taunt (bank 0-2 = actor+2340/2344/2348).
 	bool   neroAirTauntSound     = false;
 	uint32 neroAirTauntSoundBank = 1;
 	uint32 neroAirTauntSoundId   = 0;

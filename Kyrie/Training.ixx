@@ -1345,12 +1345,14 @@ constexpr float forwardSpeeds[] = { 0.0f, 6.0f, 12.0f, 18.0f, 36.0f };
 // Sound. Nero's code plays sounds with dmc4.exe+85DE20 (thiscall, ecx the
 // sound manager [dmc4.exe+F25390]; bank, id, actor, actor, joint (4),
 // callback dmc4.exe+18DF50, 0; ret 1C), e.g. dmc4.exe+524D86. Banks are
-// actor+2340, +2344 (most calls), +2348 (voice?) and +236C. Calibur's own
-// sound comes from its animation, so the id is found by testing.
+// actor+2340, +2344 (most calls; in game ids 0-250 were gunshots, ricochets,
+// footsteps, metal, then Nero's voice lines) and +2348. +236C crashed the
+// game in a test, so it is left out. Calibur's own sound comes from its
+// animation, so the id is found by testing.
 constexpr off_t soundManagerOff  = 0xF25390;
 constexpr off_t playSoundOff     = 0x85DE20;
 constexpr off_t soundCallbackOff = 0x18DF50;
-constexpr off_t soundBankOffs[]  = { 0x2340, 0x2344, 0x2348, 0x236C };
+constexpr off_t soundBankOffs[]  = { 0x2340, 0x2344, 0x2348 };
 
 bool   soundEnabled = false;
 uint32 soundBank    = 1;

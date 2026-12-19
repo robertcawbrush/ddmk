@@ -2157,7 +2157,6 @@ void NeroSection()
 						"Bank 2340",
 						"Bank 2344",
 						"Bank 2348",
-						"Bank 236C",
 					};
 
 					bool soundUpdate = GUI_Checkbox2
@@ -2211,6 +2210,14 @@ void NeroSection()
 
 					if (GUI_Button("Test Sound"))
 					{
+						NeroAirTaunt::SetSound(activeConfig.neroAirTauntSound, activeConfig.neroAirTauntSoundBank, activeConfig.neroAirTauntSoundId);
+						NeroAirTaunt::TestSound();
+					}
+					ImGui::SameLine();
+					if (GUI_Button("Play Next"))
+					{
+						activeConfig.neroAirTauntSoundId++;
+						queuedConfig.neroAirTauntSoundId = activeConfig.neroAirTauntSoundId;
 						NeroAirTaunt::SetSound(activeConfig.neroAirTauntSound, activeConfig.neroAirTauntSoundBank, activeConfig.neroAirTauntSoundId);
 						NeroAirTaunt::TestSound();
 					}
