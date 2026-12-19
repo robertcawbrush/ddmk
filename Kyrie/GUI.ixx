@@ -2055,6 +2055,9 @@ void NeroSection()
 			{
 				static const char * showdownSpeedNames[] =
 				{
+					"1.1x",
+					"1.25x",
+					"1.35x",
 					"1.5x",
 					"2x",
 					"3x",

@@ -159,7 +159,7 @@ void UpdateExceedSpeed()
 void UpdateShowdownSpeed()
 {
 	constexpr uint32 showdownMove = 0x22;
-	constexpr float speeds[] = { 1.5f, 2.0f, 3.0f, 4.0f };
+	constexpr float speeds[] = { 1.1f, 1.25f, 1.35f, 1.5f, 2.0f, 3.0f, 4.0f };
 
 	static byte8 * lastMotion = 0;
 	static float lastFrame = 0;

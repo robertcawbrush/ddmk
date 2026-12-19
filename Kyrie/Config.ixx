@@ -164,7 +164,7 @@ export struct Config
 	uint32 neroExceedSpeedMult = 0;
 	// Nero: Showdown's charge (motion 0x33B) plays faster.
 	bool neroShowdownSpeed = false;
-	// 0 1.5x, 1 2x, 2 3x, 3 4x.
+	// 0 1.1x, 1 1.25x, 2 1.35x, 3 1.5x, 4 2x, 5 3x, 6 4x.
 	uint32 neroShowdownSpeedMult = 1;
 	// Nero: Devil Bringer during a Red Queen attack makes the stand punch.
 	bool neroBringerKnuckle = false;
