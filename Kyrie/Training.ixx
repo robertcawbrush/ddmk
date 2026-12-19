@@ -1420,6 +1420,7 @@ namespaceEnd();
 namespaceStart(AirFlurry);
 
 constexpr uint32 meleeButton    = 1;
+constexpr uint32 jumpButton     = 4;
 constexpr uint32 lockOnButton   = 0x10;
 constexpr uint32 fullHouseMove  = 0x20;
 constexpr uint32 flurryMove     = 0x1E;
@@ -1471,6 +1472,8 @@ struct ActorData
 	bool    skipped;
 	// One flurry per time in the air, like Dante's other air moves.
 	bool    usedInAir;
+	// Jump pressed since the flurry started.
+	bool    jumpPressed;
 	uint32  frames;
 	float   holdY;
 };
@@ -1561,6 +1564,7 @@ uint32 __cdecl OnStartAttack(byte8 * actor, uint32 move)
 	data->active    = true;
 	data->skipped   = false;
 	data->usedInAir = true;
+	data->jumpPressed = false;
 	data->frames    = 0;
 	data->holdY     = Field<float>(actor, 0x44);
 
@@ -1678,6 +1682,11 @@ void Update(byte8 * actor)
 		return;
 	}
 
+	if (Field<uint32>(actor, 0x1924) & jumpButton)
+	{
+		data->jumpPressed = true;
+	}
+
 	data->frames++;
 
 	// Hang in the air, sinking slowly.
@@ -1754,16 +1763,30 @@ void __cdecl OnSetState(byte8 * actor, byte8 * returnAddr, uint32 state)
 }
 
 // Same reset as Sky Star: an enemy step (jump cancel) allows another flurry.
+// The game also enemy-steps by itself during an attack when the jump cancel
+// window's byte (actor+3928) is set (dmc4.exe+53A3F1), which happened after
+// every flurry in game, so only a step the player jumped for counts.
 void __fastcall ResetAir(byte8 * actor, void *, uint32 reason)
 {
 	auto data = enabled ? FindActor(actor) : 0;
 	if (data)
 	{
-		Log("Air Flurry: air reset reason %u", reason);
+		bool jumped =
+		(
+			data->jumpPressed ||
+			(Field<uint32>(actor, 0x1924) & jumpButton)
+		);
 
-		if (reason == skyStarReason)
+		Log("Air Flurry: air reset reason %u, jump pressed %u", reason, jumped);
+
+		if
+		(
+			(reason == skyStarReason) &&
+			jumped
+		)
 		{
-			data->usedInAir = false;
+			data->usedInAir   = false;
+			data->jumpPressed = false;
 		}
 	}
 
